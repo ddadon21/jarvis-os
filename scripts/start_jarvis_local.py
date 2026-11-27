@@ -108,6 +108,28 @@ def test_ai(env: dict[str, str]) -> int:
     return 0 if result.get("ok") else 1
 
 
+def show_work(env: dict[str, str]) -> int:
+    """List the latest workforce tasks as JARVIS has them saved (use after a restart)."""
+    request = urllib.request.Request("http://localhost:3000/api/workforce")
+    auth_header(request, env)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            state = json.loads(response.read().decode("utf-8")).get("workforce") or {}
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        print("JARVIS is not answering (start it first):", error)
+        return 1
+    tasks = sorted(state.get("tasks") or [], key=lambda t: t.get("updatedAt", ""), reverse=True)
+    print("\nRECENT WORK (as saved)")
+    print("-" * 64)
+    if not tasks:
+        print("  No tasks saved yet.")
+        return 1
+    for t in tasks[:8]:
+        proof = (t.get("verification") or {}).get("state", "-")
+        print(f"  {t.get('updatedAt', '')[:19]}  {t.get('assignedTo', ''):<17} {t.get('status', ''):<17} {proof:<9} {t.get('title', '')[:60]}")
+    return 0
+
+
 def test_agent(env: dict[str, str]) -> int:
     """Give the Supervisor one real job and show model, tool use, evidence and verification."""
     print("\nAGENT TEST: Supervisor -> infrastructure health report")
@@ -213,9 +235,13 @@ def main() -> int:
     parser.add_argument("--no-workflow-ui", action="store_true", help="Do not launch the Workflow inspector.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open JARVIS Core automatically.")
     parser.add_argument("--status", action="store_true", help="Only print the status of an already running JARVIS.")
+    parser.add_argument("--work", action="store_true", help="List the latest saved workforce tasks.")
     parser.add_argument("--test-ai", action="store_true", help="Make one tiny real call to each AI provider.")
     parser.add_argument("--test-agent", action="store_true", help="Run one real Supervisor task against a running JARVIS.")
     args = parser.parse_args()
+
+    if args.work:
+        return show_work(read_env(ENV_FILE))
 
     if args.test_ai:
         return test_ai(read_env(ENV_FILE))
