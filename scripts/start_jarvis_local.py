@@ -1,0 +1,134 @@
+"""Start JARVIS locally on Windows (or another desktop) without a Vercel deployment.
+
+This launcher does not replace Next.js with Python. JARVIS remains a Node/Next.js
+application. Python is only the local operator that checks prerequisites and
+starts the app plus Workflow SDK observability.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+import webbrowser
+
+ROOT = Path(__file__).resolve().parents[1]
+ENV_FILE = ROOT / ".env.local"
+
+
+def command(name: str) -> str | None:
+    if os.name == "nt":
+        return shutil.which(name + ".cmd") or shutil.which(name + ".exe") or shutil.which(name)
+    return shutil.which(name)
+
+
+def read_env_keys(path: Path) -> set[str]:
+    if not path.exists():
+        return set()
+    keys: set[str] = set()
+    for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key.strip() and value.strip():
+            keys.add(key.strip())
+    return keys
+
+
+def run_checked(args: list[str]) -> None:
+    print(">", " ".join(args))
+    subprocess.run(args, cwd=ROOT, check=True)
+
+
+def start_window(title: str, command_text: str) -> subprocess.Popen:
+    if os.name == "nt":
+        return subprocess.Popen(
+            f'start "{title}" cmd /k {command_text}',
+            cwd=ROOT,
+            shell=True,
+        )
+    return subprocess.Popen(command_text, cwd=ROOT, shell=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Start JARVIS local development.")
+    parser.add_argument("--install", action="store_true", help="Run npm install even if node_modules exists.")
+    parser.add_argument("--no-workflow-ui", action="store_true", help="Do not launch the Workflow inspector.")
+    parser.add_argument("--no-browser", action="store_true", help="Do not open JARVIS Core automatically.")
+    args = parser.parse_args()
+
+    print("\nJARVIS LOCAL OPERATOR")
+    print("=" * 64)
+    print("Repo:", ROOT)
+
+    missing = [name for name in ("git", "node", "npm") if not command(name)]
+    if missing:
+        print("\nMissing required command(s):", ", ".join(missing))
+        print("Install Git and Node.js, reopen Command Prompt, then run this again.")
+        return 2
+
+    for name, version_args in (
+        ("git", ["git", "--version"]),
+        ("node", ["node", "--version"]),
+        ("npm", ["npm", "--version"]),
+    ):
+        try:
+            result = subprocess.run(version_args, cwd=ROOT, capture_output=True, text=True, check=False)
+            print(f"{name:>6}: {(result.stdout or result.stderr).strip()}")
+        except Exception:
+            pass
+
+    if not ENV_FILE.exists():
+        print("\n.env.local is missing.")
+        print("Create it before expecting the AI workforce to execute model-backed tasks:")
+        print("  copy .env.example .env.local")
+        print("  notepad .env.local")
+    else:
+        keys = read_env_keys(ENV_FILE)
+        model_ready = "ANTHROPIC_API_KEY" in keys or "OPENAI_API_KEY" in keys
+        supabase_ready = all(
+            key in keys
+            for key in ("NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY")
+        )
+        print("\nEnvironment:")
+        print("  model provider:", "READY" if model_ready else "MISSING ANTHROPIC_API_KEY / OPENAI_API_KEY")
+        print("  durable Supabase:", "READY" if supabase_ready else "INCOMPLETE (local app can run, durable state may not)")
+        if not model_ready:
+            print("  IMPORTANT: AI_GATEWAY_API_KEY alone does not currently activate workforce-agents.ts.")
+
+    if args.install or not (ROOT / "node_modules").exists():
+        print("\nInstalling Node dependencies...")
+        try:
+            run_checked(["npm", "install"])
+        except subprocess.CalledProcessError:
+            print("npm install failed. Fix the error above before starting JARVIS.")
+            return 3
+
+    print("\nStarting JARVIS...")
+    start_window("JARVIS APP", "npm run dev")
+
+    if not args.no_workflow_ui:
+        time.sleep(1)
+        start_window("JARVIS WORKFLOWS", "npx workflow web")
+
+    if not args.no_browser:
+        time.sleep(3)
+        webbrowser.open("http://localhost:3000/work")
+        webbrowser.open("http://localhost:3000/workforce")
+
+    print("\nStarted.")
+    print("  JARVIS Core: http://localhost:3000/work")
+    print("  Workforce:   http://localhost:3000/workforce")
+    print("\nKeep the JARVIS APP terminal open. Local 24/7 only runs while the PC")
+    print("is awake and the local server is running. Workflow inspector shows")
+    print("the actual durable-loop runs/steps instead of relying on the visual floor.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
