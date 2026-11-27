@@ -73,9 +73,9 @@ def main() -> int:
         return 2
 
     for name, version_args in (
-        ("git", ["git", "--version"]),
-        ("node", ["node", "--version"]),
-        ("npm", ["npm", "--version"]),
+        ("git", [command("git"), "--version"]),
+        ("node", [command("node"), "--version"]),
+        ("npm", [command("npm"), "--version"]),
     ):
         try:
             result = subprocess.run(version_args, cwd=ROOT, capture_output=True, text=True, check=False)
@@ -104,8 +104,8 @@ def main() -> int:
     if args.install or not (ROOT / "node_modules").exists():
         print("\nInstalling Node dependencies...")
         try:
-            run_checked(["npm", "install"])
-        except subprocess.CalledProcessError:
+            run_checked([command("npm"), "install"])
+        except (subprocess.CalledProcessError, OSError):
             print("npm install failed. Fix the error above before starting JARVIS.")
             return 3
 
