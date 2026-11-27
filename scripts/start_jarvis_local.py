@@ -260,6 +260,13 @@ def main() -> int:
             key in keys
             for key in ("NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY")
         )
+        env_values = read_env(ENV_FILE)
+        for name in ("NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_URL"):
+            url = env_values.get(name, "")
+            if "/rest/" in url or (url and not url.rstrip("/").endswith(".supabase.co")):
+                print(f"\nWARNING: {name} should be only https://<project>.supabase.co")
+                print(f"  It is currently: {url}")
+                print("  Remove anything after .supabase.co (for example /rest/v1/) in .env.local.")
         print("\nEnvironment:")
         print("  model provider:", "READY" if model_ready else "MISSING ANTHROPIC_API_KEY / OPENAI_API_KEY (plain-code checks still run)")
         print("  durable Supabase:", "READY" if supabase_ready else "INCOMPLETE (local app can run, durable state may not)")

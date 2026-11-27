@@ -26,7 +26,9 @@ export function supabaseServerKey(): string | null {
 }
 
 export function supabaseServerUrl(): string {
-  return process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || SUPABASE_FALLBACK_URL;
+  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || SUPABASE_FALLBACK_URL;
+  // The dashboard's "API URL" ends in /rest/v1; the client adds that itself.
+  return url.trim().replace(/\/+$/, "").replace(/\/rest\/v1$/i, "");
 }
 
 export function durableDb(): SupabaseClient | null {
