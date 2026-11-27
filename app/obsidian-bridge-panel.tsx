@@ -2,6 +2,7 @@
 
 import { BookOpen, Check, RefreshCw, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { everyVisible } from "./visible-interval";
 
 type BridgeState = "UNPAIRED" | "READY" | "WORKING" | "ONLINE" | "ERROR";
 
@@ -84,7 +85,7 @@ export default function ObsidianBridgePanel() {
     }
 
     void checkLink();
-    const timer = window.setInterval(checkLink, 1500);
+    const timer = everyVisible(checkLink, 5_000);
     const refresh = () => void checkLink();
     window.addEventListener("storage", refresh);
     window.addEventListener("jarvis-observer-link-updated", refresh);

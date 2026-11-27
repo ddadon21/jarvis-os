@@ -20,6 +20,7 @@ import {
   type WorkforceEvent,
   type WorkforceTask,
 } from "./agent-profiles";
+import { everyVisible } from "./visible-interval";
 
 type Agent = WorkforceAgent;
 type Task = WorkforceTask;
@@ -296,7 +297,7 @@ export default function WorkforceWorld() {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(refresh, 8_000);
+    const timer = everyVisible(refresh, 8_000);
     return () => window.clearInterval(timer);
   }, []);
 

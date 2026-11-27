@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import TradingAccountManager, { TradingAccountView } from "./trading-account-manager";
 import ArrowBacktestPanel from "./arrow-backtest-panel";
 import { observerPhase, phaseLabel, type ObserverPhase } from "../lib/trading-phase";
+import { everyVisible } from "./visible-interval";
 
 type ObserverState = {
   status: "FLAT" | "PENDING" | "OPEN" | "UNKNOWN";
@@ -224,7 +225,7 @@ export default function TradingCockpit() {
     }
 
     void refreshLink();
-    const timer = window.setInterval(refreshLink, 2_000);
+    const timer = everyVisible(refreshLink, 5_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -246,7 +247,7 @@ export default function TradingCockpit() {
     }
 
     void refreshPayouts();
-    const timer = window.setInterval(refreshPayouts, 15_000);
+    const timer = everyVisible(refreshPayouts, 15_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -271,7 +272,7 @@ export default function TradingCockpit() {
     }
 
     void refresh();
-    const timer = window.setInterval(refresh, 750);
+    const timer = everyVisible(refresh, 2_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);

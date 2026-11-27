@@ -8,6 +8,7 @@ import { FINANCE_STAGES, getNextNetWorthMilestone } from "../lib/finance-snapsho
 import { financeTotals, payoutMath, EMPTY_PAYOUT_PLAN, PLAN_FIELDS, type PayoutPlan } from "../lib/finance-math";
 import s from "./finance-capital.module.css";
 import { useLifetimeEarned } from "./lifetime-earned";
+import { everyVisible } from "./visible-interval";
 
 const money = (v: number | null) => v == null ? "UNKNOWN" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(v);
 const stamp = (v?: string | null) => v && Number.isFinite(Date.parse(v)) ? new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(v)) + " CT" : "Not supplied";
@@ -129,7 +130,7 @@ export default function FinanceCockpitV2() {
   useEffect(() => {
     const controller = new AbortController();
     void refresh(false, controller.signal);
-    const timer = window.setInterval(() => void refresh(false, controller.signal), 60_000);
+    const timer = everyVisible(() => void refresh(false, controller.signal), 60_000);
     try {
       const raw = JSON.parse(localStorage.getItem(PLAN_KEY) ?? "null");
       if (raw && typeof raw === "object") {

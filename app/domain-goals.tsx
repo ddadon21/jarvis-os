@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FinanceRuntimeState } from "../lib/jarvis-runtime";
+import { everyVisible } from "./visible-interval";
 
 type Domain = "TRADING" | "FINANCE" | "SENTRYOPS" | "LIFE";
 type GoalEvent = { type: string; occurredAt?: string };
@@ -309,7 +310,7 @@ export default function DomainGoals({ domain, events }: { domain: Domain; events
       } catch {}
     }
     void refresh();
-    const timer = window.setInterval(refresh, 60_000);
+    const timer = everyVisible(refresh, 60_000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [domain]);
 
@@ -359,8 +360,8 @@ export default function DomainGoals({ domain, events }: { domain: Domain; events
 
     void refreshRuntime();
     void refreshPayouts();
-    const runtimeTimer = window.setInterval(refreshRuntime, 2_000);
-    const payoutTimer = window.setInterval(refreshPayouts, 15_000);
+    const runtimeTimer = everyVisible(refreshRuntime, 5_000);
+    const payoutTimer = everyVisible(refreshPayouts, 15_000);
     return () => {
       cancelled = true;
       window.clearInterval(runtimeTimer);

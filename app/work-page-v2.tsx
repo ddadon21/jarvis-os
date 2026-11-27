@@ -35,6 +35,7 @@ import { tryExecuteDesktopText } from "../lib/jarvis-desktop-client";
 import JarvisPresence from "./jarvis-presence";
 import JarvisLocalClock from "./jarvis-local-clock";
 import RealEstateDeals from "./real-estate-deals";
+import { everyVisible } from "./visible-interval";
 
 type RuntimeEvent = {
   id: string;
@@ -210,7 +211,7 @@ export default function WorkV2() {
       } catch {}
     }
     void refreshStatus();
-    const timer = window.setInterval(refreshStatus, 60_000);
+    const timer = everyVisible(refreshStatus, 60_000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, []);
 
@@ -233,7 +234,7 @@ export default function WorkV2() {
       } catch {}
     }
     void refreshAssistant();
-    const timer = window.setInterval(refreshAssistant, 10_000);
+    const timer = everyVisible(refreshAssistant, 10_000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, []);
 

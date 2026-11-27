@@ -8,6 +8,7 @@ starts the app plus Workflow SDK observability.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -185,7 +186,7 @@ def fetch_health(env: dict[str, str]) -> dict | None:
 
 def wait_for_health(env: dict[str, str], timeout_s: int = 150) -> dict | None:
     deadline = time.time() + timeout_s
-    print("\nWaiting for JARVIS to answer (first start compiles, up to ~2 min)", end="", flush=True)
+    print("\nWaiting for JARVIS to answer", end="", flush=True)
     while time.time() < deadline:
         health = fetch_health(env)
         if health is not None:
@@ -219,6 +220,39 @@ def run_checked(args: list[str]) -> None:
     subprocess.run(args, cwd=ROOT, check=True)
 
 
+BUILD_STAMP = ROOT / ".next" / "jarvis-build-stamp"
+
+
+def build_fingerprint(env: dict[str, str]) -> str:
+    """What the production build depends on: the code version, local edits, and
+    NEXT_PUBLIC_* settings (Next.js bakes those into the build)."""
+    parts = []
+    for args in (["rev-parse", "HEAD"], ["status", "--porcelain"]):
+        try:
+            result = subprocess.run([command("git") or "git", *args], cwd=ROOT, capture_output=True, text=True, check=False)
+            parts.append(result.stdout.strip())
+        except OSError:
+            parts.append("no-git")
+    parts.extend(f"{k}={v}" for k, v in sorted(env.items()) if k.startswith("NEXT_PUBLIC_"))
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
+def ensure_build(env: dict[str, str], force: bool) -> bool:
+    fingerprint = build_fingerprint(env)
+    if not force and BUILD_STAMP.exists() and BUILD_STAMP.read_text(encoding="utf-8").strip() == fingerprint:
+        print("\nBuild is up to date.")
+        return True
+    print("\nBuilding the fast (production) version of JARVIS. This takes 1-3 minutes")
+    print("after each code update, then pages load quickly...")
+    try:
+        run_checked([command("npm"), "run", "build"])
+    except (subprocess.CalledProcessError, OSError):
+        print("\nBuild failed. Fix the error above, or start the slow development mode with --dev.")
+        return False
+    BUILD_STAMP.write_text(fingerprint, encoding="utf-8")
+    return True
+
+
 def start_window(title: str, command_text: str) -> subprocess.Popen:
     if os.name == "nt":
         return subprocess.Popen(
@@ -232,6 +266,8 @@ def start_window(title: str, command_text: str) -> subprocess.Popen:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Start JARVIS local development.")
     parser.add_argument("--install", action="store_true", help="Run npm install even if node_modules exists.")
+    parser.add_argument("--dev", action="store_true", help="Development mode (live code reload, much slower).")
+    parser.add_argument("--rebuild", action="store_true", help="Rebuild the production version even if nothing changed.")
     parser.add_argument("--no-workflow-ui", action="store_true", help="Do not launch the Workflow inspector.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open JARVIS Core automatically.")
     parser.add_argument("--status", action="store_true", help="Only print the status of an already running JARVIS.")
@@ -305,8 +341,21 @@ def main() -> int:
             print("npm install failed. Fix the error above before starting JARVIS.")
             return 3
 
-    print("\nStarting JARVIS...")
-    start_window("JARVIS APP", "npm run dev")
+    env = read_env(ENV_FILE)
+    if fetch_health(env) is not None:
+        print("\nJARVIS is already running on localhost:3000. Not starting a second copy.")
+        print("To restart: close the JARVIS APP and JARVIS WORKFLOWS windows, then run this again.")
+        print_health(fetch_health(env))
+        return 0
+
+    if args.dev:
+        print("\nStarting JARVIS in development mode (slow; for editing code)...")
+        start_window("JARVIS APP", "npm run dev")
+    else:
+        if not ensure_build(env, args.rebuild):
+            return 4
+        print("\nStarting JARVIS...")
+        start_window("JARVIS APP", "npm run start")
 
     if not args.no_workflow_ui:
         time.sleep(1)
