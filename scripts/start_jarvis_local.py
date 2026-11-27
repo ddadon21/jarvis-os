@@ -59,13 +59,74 @@ HEALTH_ROWS = (
 )
 
 
-def fetch_health(env: dict[str, str]) -> dict | None:
-    request = urllib.request.Request(HEALTH_URL)
-    # When owner login is on, an automation secret from .env.local lets the launcher read health.
+def auth_header(request: urllib.request.Request, env: dict[str, str]) -> None:
+    # When owner login is on, an automation secret from .env.local authorizes the launcher.
     for name in ("JARVIS_WORKFORCE_SECRET", "CRON_SECRET", "JARVIS_EVENT_SECRET"):
         if len(env.get(name, "")) >= 16:
             request.add_header("Authorization", "Bearer " + env[name])
-            break
+            return
+
+
+def post_workforce(env: dict[str, str], body: dict, timeout: int = 180) -> dict:
+    request = urllib.request.Request(
+        "http://localhost:3000/api/workforce",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    auth_header(request, env)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        try:
+            return json.loads(error.read().decode("utf-8"))
+        except ValueError:
+            return {"ok": False, "error": f"HTTP {error.code}"}
+
+
+def test_agent(env: dict[str, str]) -> int:
+    """Give the Supervisor one real job and show model, tool use, evidence and verification."""
+    print("\nAGENT TEST: Supervisor -> infrastructure health report")
+    print("-" * 64)
+    if fetch_health(env) is None:
+        print("JARVIS is not running. Start it first: python scripts\\start_jarvis_local.py")
+        return 1
+    created = post_workforce(env, {
+        "action": "ADD_TASK",
+        "title": "Inspect JARVIS infrastructure and produce a verified health report",
+        "assignedTo": "SUPERVISOR",
+        "domain": "CORE",
+        "priority": "HIGH",
+    }, timeout=60)
+    task = created.get("task")
+    if not task:
+        print("Could not create the task:", created.get("error", created))
+        return 1
+    print("Task created:", task["id"])
+    print("Running (the AI decides which tools to use; up to ~90 s)...")
+    ran = post_workforce(env, {"action": "RUN_TASK", "taskId": task["id"]})
+    task = ran.get("task")
+    if not task:
+        print("Run failed:", ran.get("error", ran))
+        return 1
+    evidence = task.get("evidence") or []
+    model = next((e.split(":", 1)[1] for e in evidence if e.startswith("model:")), None)
+    tools = [e.split(":", 1)[1] for e in evidence if e.startswith("tool:")]
+    verification = task.get("verification") or {}
+    print("Status:      ", task.get("status"))
+    print("AI model:    ", model or "none (no model answered)")
+    print("Tools used:  ", ", ".join(tools) or "none")
+    print("Verification:", verification.get("state", "none"), "-", verification.get("rationale", ""))
+    print("\nAgent's report:\n ", (task.get("result") or "").replace("\n", "\n  "))
+    passed = task.get("status") == "DONE" and bool(model) and bool(tools) and verification.get("state") == "VERIFIED"
+    print("\nRESULT:", "PASS - real model, real tool, independently verified." if passed else "NOT PASSED - see the lines above.")
+    return 0 if passed else 1
+
+
+def fetch_health(env: dict[str, str]) -> dict | None:
+    request = urllib.request.Request(HEALTH_URL)
+    auth_header(request, env)
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.loads(response.read().decode("utf-8"))
@@ -129,7 +190,11 @@ def main() -> int:
     parser.add_argument("--no-workflow-ui", action="store_true", help="Do not launch the Workflow inspector.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open JARVIS Core automatically.")
     parser.add_argument("--status", action="store_true", help="Only print the status of an already running JARVIS.")
+    parser.add_argument("--test-agent", action="store_true", help="Run one real Supervisor task against a running JARVIS.")
     args = parser.parse_args()
+
+    if args.test_agent:
+        return test_agent(read_env(ENV_FILE))
 
     if args.status:
         print_health(fetch_health(read_env(ENV_FILE)))
