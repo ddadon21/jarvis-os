@@ -26,7 +26,7 @@ internal static class Program
 
 internal static class ObserverInfo
 {
-    public const string Version = "1.1.2";
+    public const string Version = "1.1.3";
 }
 
 internal sealed class ObserverContext : ApplicationContext
@@ -314,6 +314,7 @@ internal sealed class ObserverContext : ApplicationContext
             }
 
             ObserveExecution(ocr, readAt, readMs, titleSymbol);
+            SaveOcrSnapshot(ocr, readAt, titleSymbol, frame.Width, frame.Height);
 
             if (changed)
             {
@@ -383,6 +384,37 @@ internal sealed class ObserverContext : ApplicationContext
         }
         if (events.Any(e => e.Type == "ENTRY"))
             _tray.ShowBalloonTip(1800, "JARVIS TRADE JOURNAL", "Entry recorded. The setup before it is being kept.", ToolTipIcon.Info);
+    }
+
+    private DateTime _lastOcrSnapshotUtc = DateTime.MinValue;
+
+    /// <summary>
+    /// While an order or position is visible, keep what the text reader saw
+    /// (diagnostics\ocr-snapshot-&lt;STATUS&gt;.json, overwritten, at most every 3 s).
+    /// Local only. Used to fix the reader against real screens instead of guesses.
+    /// </summary>
+    private void SaveOcrSnapshot(string ocr, DateTime readAt, string? titleSymbol, int frameWidth, int frameHeight)
+    {
+        var status = Regex.Match(ocr, @"JARVIS_OCR_EXECUTION\|STATUS=(PREPARING|PENDING|OPEN)\b");
+        if (!status.Success || readAt - _lastOcrSnapshotUtc < TimeSpan.FromSeconds(3)) return;
+        _lastOcrSnapshotUtc = readAt;
+        try
+        {
+            var dir = Path.Combine(_root, "diagnostics");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, $"ocr-snapshot-{status.Groups[1].Value}.json"), JsonSerializer.Serialize(new
+            {
+                observerVersion = ObserverInfo.Version,
+                at = readAt,
+                titleSymbol,
+                frame = new { width = frameWidth, height = frameHeight },
+                result = ocr,
+                scopedRows = _executionOcr.LastScopedRows,
+                allRows = _executionOcr.LastRows,
+            }, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     /// <summary>Caller holds _journalGate.</summary>

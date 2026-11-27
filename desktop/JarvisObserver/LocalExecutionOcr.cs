@@ -29,6 +29,12 @@ internal sealed class LocalExecutionOcr
 
     public bool Available => _engine is not null;
 
+    /// <summary>Every row read on the last pass (for the local OCR snapshot).</summary>
+    public IReadOnlyList<OcrRow>? LastRows { get; private set; }
+
+    /// <summary>The rows the parser actually used on the last pass.</summary>
+    public IReadOnlyList<OcrRow>? LastScopedRows { get; private set; }
+
     public async Task<string?> ReadAsync(Bitmap bitmap, Point? pointer = null, string? titleSymbol = null)
     {
         if (_engine is null) return null;
@@ -85,6 +91,8 @@ internal sealed class LocalExecutionOcr
             }
 
             var scoped = ExecutionParser.ScopeToOrderPane(rows, ExecutionParser.FindActiveOrderAnchor(rows, at));
+            LastRows = rows;
+            LastScopedRows = scoped;
             return _parser.BuildSemantic(scoped, DateTime.UtcNow, titleSymbol);
         }
         catch

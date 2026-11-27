@@ -1,3 +1,14 @@
+# JARVIS Local Agent 1.1.3
+
+## OCR snapshots (1.1.3)
+- While an order or position is on screen, the Observer saves what its text reader saw to
+  `%LOCALAPPDATA%\JarvisObserver\diagnostics\ocr-snapshot-PREPARING.json` (or `-PENDING` /
+  `-OPEN`). One small file per state, overwritten at most every 3 seconds, never uploaded.
+  Tray → **Open Observer diagnostics** to find them. They let the reader be fixed against
+  your real screen instead of assumed layouts.
+
+---
+
 # JARVIS Local Agent 1.1.2
 
 ## Local JARVIS (1.1.2)
