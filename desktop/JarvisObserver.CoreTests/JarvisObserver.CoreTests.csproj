@@ -16,5 +16,6 @@
     <Compile Include="../JarvisObserver/ExecutionParser.cs" Link="ExecutionParser.cs" />
     <Compile Include="../JarvisObserver/ObserverPhase.cs" Link="ObserverPhase.cs" />
     <Compile Include="../JarvisObserver/ObserverDiagnostics.cs" Link="ObserverDiagnostics.cs" />
+    <Compile Include="../JarvisObserver/ServerAddress.cs" Link="ServerAddress.cs" />
   </ItemGroup>
 </Project>

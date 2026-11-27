@@ -26,7 +26,7 @@ internal static class Program
 
 internal static class ObserverInfo
 {
-    public const string Version = "1.1.1";
+    public const string Version = "1.1.2";
 }
 
 internal sealed class ObserverContext : ApplicationContext
@@ -2080,12 +2080,12 @@ internal sealed class ObserverContext : ApplicationContext
         }
     }
 
-    private const string DefaultServerUrl = "https://jarvis-os-omega.vercel.app";
+    private const string DefaultServerUrl = "http://localhost:3000";
 
     /// <summary>Respects the configured server; only fills it in when missing. Change it from the tray menu.</summary>
     private void NormalizeServerUrl()
     {
-        if (!Uri.TryCreate(_config.ServerUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        if (!Uri.TryCreate(_config.ServerUrl, UriKind.Absolute, out var uri) || !ServerAddress.IsAllowed(uri))
         {
             _config.ServerUrl = DefaultServerUrl;
         }
@@ -2096,13 +2096,13 @@ internal sealed class ObserverContext : ApplicationContext
     private void PromptServerUrl()
     {
         var value = PromptSecret(
-            "JARVIS server address (https://...). Use your production domain once JARVIS is deployed there.\n\nCurrent: " + _config.ServerUrl,
+            "JARVIS server address. Local JARVIS on this PC: http://localhost:3000 . Anywhere else: a full https:// address.\n\nCurrent: " + _config.ServerUrl,
             "JARVIS Local Agent — server address",
             masked: false);
         if (string.IsNullOrWhiteSpace(value)) return;
-        if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) || !ServerAddress.IsAllowed(uri))
         {
-            MessageBox.Show("Enter a full https:// address.", "JARVIS Local Agent", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show("Enter http://localhost:3000 for JARVIS on this PC, or a full https:// address.", "JARVIS Local Agent", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         var changed = !string.Equals(uri.GetLeftPart(UriPartial.Authority), new Uri(_config.ServerUrl!).GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase);
@@ -2518,7 +2518,7 @@ internal sealed class ObserverContext : ApplicationContext
 internal sealed class ObserverConfig
 {
     [JsonPropertyName("serverUrl")]
-    public string? ServerUrl { get; set; } = "https://jarvis-os-omega.vercel.app";
+    public string? ServerUrl { get; set; } = "http://localhost:3000";
 
     [JsonPropertyName("accessBootstrapUrl")]
     public string? AccessBootstrapUrl { get; set; } = "https://jarvis-os-omega.vercel.app/";

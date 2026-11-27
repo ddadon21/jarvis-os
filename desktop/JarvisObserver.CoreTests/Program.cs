@@ -176,6 +176,14 @@ Check("direct bridge never writes outside JARVIS", !File.Exists(Path.Combine(vau
 
 ReaderTests.Run(Check);
 
+// Server address: https anywhere; plain http only to this PC.
+Check("server: local http allowed", ServerAddress.IsAllowed(new Uri("http://localhost:3000")));
+Check("server: loopback IP http allowed", ServerAddress.IsAllowed(new Uri("http://127.0.0.1:3000")));
+Check("server: https allowed", ServerAddress.IsAllowed(new Uri("https://example.com")));
+Check("server: LAN http rejected", !ServerAddress.IsAllowed(new Uri("http://10.0.0.73:3000")));
+Check("server: internet http rejected", !ServerAddress.IsAllowed(new Uri("http://example.com")));
+Check("server: other schemes rejected", !ServerAddress.IsAllowed(new Uri("ftp://localhost")));
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"Observer core tests: {passed} passed, {failures} failed");
 return failures == 0 ? 0 : 1;

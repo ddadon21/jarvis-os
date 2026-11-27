@@ -1,4 +1,15 @@
-# JARVIS Local Agent 1.1.1
+# JARVIS Local Agent 1.1.2
+
+## Local JARVIS (1.1.2)
+- JARVIS now runs on your own PC, so the server address can be `http://localhost:3000`.
+  Plain `http://` is accepted **only** for this PC (localhost / 127.0.0.1); any other
+  address must be `https://`, so the device token never crosses a network unencrypted.
+- New installs default to `http://localhost:3000`. Existing installs keep their saved
+  address: tray → **Set JARVIS server address** → `http://localhost:3000`, then pair again.
+
+---
+
+# JARVIS Local Agent 1.1.1 (previous release)
 
 ## Integration-only repair (1.1.1)
 This patch does **not** change TradingView detection, capture timing, the five trading phases, the journal, or the Observer HUD.
