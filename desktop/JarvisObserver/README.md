@@ -1,3 +1,13 @@
+# JARVIS Local Agent 1.1.4
+
+## Display scaling fix (1.1.4)
+- With Windows display scaling above 100% (for example 125%), the Observer captured only
+  the top-left part of TradingView: the right price axis (entry, stop and target prices)
+  and the bottom trading panel were cut off. It is now per-monitor DPI aware, so the
+  capture covers the whole window on every monitor.
+
+---
+
 # JARVIS Local Agent 1.1.3
 
 ## OCR snapshots (1.1.3)
