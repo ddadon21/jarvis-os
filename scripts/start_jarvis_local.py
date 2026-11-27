@@ -85,6 +85,29 @@ def post_workforce(env: dict[str, str], body: dict, timeout: int = 180) -> dict:
             return {"ok": False, "error": f"HTTP {error.code}"}
 
 
+def test_ai(env: dict[str, str]) -> int:
+    """Make one tiny real call to each AI provider (a fraction of a cent)."""
+    print("\nAI PROVIDER TEST")
+    print("-" * 64)
+    request = urllib.request.Request("http://localhost:3000/api/intelligence/health")
+    auth_header(request, env)
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        print("JARVIS is not answering (start it first):", error)
+        return 1
+    for p in result.get("providers", []):
+        if not p.get("configured"):
+            state = "NO KEY"
+        else:
+            state = "WORKING" if p.get("ok") else "FAILED"
+        extra = f"{p.get('latencyMs')} ms" if p.get("ok") else (p.get("error") or "")
+        print(f"  {p.get('provider', '?'):<10} {state:<8} model {p.get('model')}  {extra}")
+    print("\nIf a model shows 'not found', the model name is wrong: set JARVIS_CLAUDE_MODEL / JARVIS_GPT_MODEL in .env.local.")
+    return 0 if result.get("ok") else 1
+
+
 def test_agent(env: dict[str, str]) -> int:
     """Give the Supervisor one real job and show model, tool use, evidence and verification."""
     print("\nAGENT TEST: Supervisor -> infrastructure health report")
@@ -190,8 +213,12 @@ def main() -> int:
     parser.add_argument("--no-workflow-ui", action="store_true", help="Do not launch the Workflow inspector.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open JARVIS Core automatically.")
     parser.add_argument("--status", action="store_true", help="Only print the status of an already running JARVIS.")
+    parser.add_argument("--test-ai", action="store_true", help="Make one tiny real call to each AI provider.")
     parser.add_argument("--test-agent", action="store_true", help="Run one real Supervisor task against a running JARVIS.")
     args = parser.parse_args()
+
+    if args.test_ai:
+        return test_ai(read_env(ENV_FILE))
 
     if args.test_agent:
         return test_agent(read_env(ENV_FILE))
