@@ -1,4 +1,4 @@
-import { getCache } from "@vercel/functions";
+import { getCache } from "./runtime-cache";
 import { appendRuntimeEvent, createRuntimeEvent } from "./jarvis-runtime";
 import { estimatePnl, pointValue, sessionDay } from "./trading-session";
 import { cachedTradingRules, getTradingRules } from "./trading-rules";

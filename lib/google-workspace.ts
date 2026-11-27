@@ -1,7 +1,7 @@
 "server-only";
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { getCache } from "@vercel/functions";
+import { getCache } from "./runtime-cache";
 import { createClient } from "@supabase/supabase-js";
 import { getAssistantRuntimeState, setAssistantRuntimeState, type CalendarEventSnapshot, type CommunicationSignal } from "./jarvis-assistant-runtime";
 

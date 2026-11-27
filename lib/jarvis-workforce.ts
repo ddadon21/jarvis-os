@@ -393,6 +393,8 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
     tasks,
     executiveSummary,
     operatingSystem,
+    // Keep the 24/7 switch. Re-read it so a START/STOP pressed during this cycle is not overwritten.
+    autonomy: (await getWorkforceState().catch(() => null))?.autonomy ?? previous.autonomy,
   };
 
   await setWorkforceState(next);

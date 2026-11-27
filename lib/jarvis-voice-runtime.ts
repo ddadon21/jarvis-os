@@ -1,6 +1,6 @@
 "server-only";
 
-import { getCache } from "@vercel/functions";
+import { getCache } from "./runtime-cache";
 
 const KEY = "jarvis:voice:elevenlabs:runtime:v1";
 const TTL = 60 * 60 * 24 * 7;

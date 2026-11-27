@@ -1,4 +1,4 @@
-import { getCache } from "@vercel/functions";
+import { getCache } from "./runtime-cache";
 import { durableConfigured, durableContext } from "./jarvis-db";
 import { getLocalAgentPresence } from "./trading-device-link";
 

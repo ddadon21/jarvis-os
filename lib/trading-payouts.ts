@@ -1,4 +1,4 @@
-import { getCache } from "@vercel/functions";
+import { getCache } from "./runtime-cache";
 
 export type TradingPayout = {
   id: string;

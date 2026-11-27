@@ -1,4 +1,4 @@
-import { getCache } from "@vercel/functions";
+import { getCache } from "./runtime-cache";
 import type { JarvisGovernancePolicy } from "./jarvis-core-policy";
 import { createClient } from "@supabase/supabase-js";
 import { durableRead, durableWrite, supabaseServerKey, supabaseServerUrl } from "./jarvis-db";

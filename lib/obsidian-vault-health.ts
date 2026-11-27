@@ -1,4 +1,4 @@
-import { getCache } from "@vercel/functions";
+import { getCache } from "./runtime-cache";
 import { durableContext } from "./jarvis-db";
 
 const KEY = "jarvis:obsidian:direct-vault-health:v1";

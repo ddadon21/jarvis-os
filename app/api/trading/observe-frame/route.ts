@@ -1,7 +1,7 @@
 import { executionOcrDiagnostics, isRichExecutionRead, mergeVisualWithSemantic, inspectLocalOcrExecution, inspectSemanticExecution, fuseExecutionReads, mergeSemanticWithPrevious, normalizeFrameRead, normalizeDate, type FrameRead } from "../../../../lib/trading-frame";
 import { generateText } from "ai";
 import { after } from "next/server";
-import { getCache } from "@vercel/functions";
+import { getCache } from "../../../../lib/runtime-cache";
 import { queueVision, usableVision, enrichLocalFromVision } from "../../../../lib/trading-vision";
 import { openai } from "@ai-sdk/openai";
 import { getTradingState, ingestTradingObservation, type JournalTrade, type TradingObservationInput } from "../../../../lib/trading-runtime";

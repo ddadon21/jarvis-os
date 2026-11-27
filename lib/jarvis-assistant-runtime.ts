@@ -1,6 +1,6 @@
 "server-only";
 
-import { getCache } from "@vercel/functions";
+import { getCache } from "./runtime-cache";
 import { createClient } from "@supabase/supabase-js";
 
 export type AssistantConnectionState = "CONNECTED" | "NEEDS_CONNECTION" | "DEGRADED";

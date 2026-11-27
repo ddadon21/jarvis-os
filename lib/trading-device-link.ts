@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { getCache } from "@vercel/functions";
+import { getCache } from "./runtime-cache";
 import { durableContext } from "./jarvis-db";
 
 /**

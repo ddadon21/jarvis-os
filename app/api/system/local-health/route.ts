@@ -41,11 +41,18 @@ export async function GET() {
   const cadence = workforce?.autonomy?.cadenceMinutes ?? 15;
   const lastCycleMs = workforce?.lastCycleAt ? Date.parse(workforce.lastCycleAt) : NaN;
   const ageMin = Number.isFinite(lastCycleMs) ? Math.round((Date.now() - lastCycleMs) / 60_000) : null;
+  const enabled = workforce?.autonomy?.enabled === true;
   let workflow: Light;
-  if (workforce?.autonomy?.enabled === false) workflow = { state: "OFFLINE", detail: "Autonomy is switched off on the Workforce page." };
-  else if (ageMin === null) workflow = { state: "OFFLINE", detail: "No workforce cycle has run yet. Press START on the Workforce page." };
-  else if (ageMin <= cadence * 2 + 1) workflow = { state: "ONLINE", detail: `Last cycle ${ageMin} min ago.` };
-  else workflow = { state: "DEGRADED", detail: `Last cycle ${ageMin} min ago (expected every ${cadence} min). Is the loop running?` };
+  if (!enabled) {
+    workflow = {
+      state: "OFFLINE",
+      detail: ageMin === null
+        ? "24/7 loop is off and no cycle has run. Press START 24/7 on the Workforce page."
+        : `24/7 loop is off (last cycle ${ageMin} min ago). Press START 24/7 on the Workforce page.`,
+    };
+  } else if (ageMin === null) workflow = { state: "DEGRADED", detail: "START pressed, but no cycle has completed yet. Check the JARVIS APP window for errors." };
+  else if (ageMin <= cadence * 2 + 1) workflow = { state: "ONLINE", detail: `24/7 loop on; last cycle ${ageMin} min ago.` };
+  else workflow = { state: "DEGRADED", detail: `24/7 loop on, but the last cycle was ${ageMin} min ago (expected every ${cadence} min). Was the JARVIS APP window closed?` };
 
   // Local Agent / Observer and Claude Code on this PC (reported by the agent's heartbeat).
   const presence = await getLocalAgentPresence().catch(() => null);
