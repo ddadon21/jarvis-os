@@ -33,7 +33,7 @@ function harness({ generate, cacheFails = false } = {}) {
     '../../../../lib/trading-frame': frames,
     '../../../../lib/trading-vision': vision,
     'next/server': { after: (task) => jobs.push(task) },
-    '@vercel/functions': { getCache: () => cache },
+    '../../../../lib/runtime-cache': { getCache: () => cache },
     'ai': { generateText: generate ?? (async () => ({ text: JSON.stringify(draft()) })) },
     '@ai-sdk/openai': { openai: (model) => model },
     '../../../../lib/trading-device-link': {
