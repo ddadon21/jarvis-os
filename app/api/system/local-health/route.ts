@@ -51,8 +51,8 @@ export async function GET() {
         : `24/7 loop is off (last cycle ${ageMin} min ago). Press START 24/7 on the Workforce page.`,
     };
   } else if (ageMin === null) workflow = { state: "DEGRADED", detail: "START pressed, but no cycle has completed yet. Check the JARVIS APP window for errors." };
-  else if (ageMin <= cadence * 2 + 1) workflow = { state: "ONLINE", detail: `24/7 loop on; last cycle ${ageMin} min ago.` };
-  else workflow = { state: "DEGRADED", detail: `24/7 loop on, but the last cycle was ${ageMin} min ago (expected every ${cadence} min). Was the JARVIS APP window closed?` };
+  else if (ageMin <= cadence + 3) workflow = { state: "ONLINE", detail: `24/7 loop on; last cycle ${ageMin} min ago.` };
+  else workflow = { state: "DEGRADED", detail: `24/7 loop on, but the last cycle was ${ageMin} min ago (expected every ${cadence} min). Restart JARVIS with the launcher to resume the loop.` };
 
   // Local Agent / Observer and Claude Code on this PC (reported by the agent's heartbeat).
   const presence = await getLocalAgentPresence().catch(() => null);

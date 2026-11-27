@@ -6,7 +6,7 @@ import { jarvisWorkforceLoop } from "../../../../workflows/jarvis-workforce-loop
 
 export const runtime = "nodejs";
 
-type Body = { action?: "START" | "STOP"; cadenceMinutes?: number };
+type Body = { action?: "START" | "STOP" | "RESUME"; cadenceMinutes?: number };
 
 export async function GET() {
   const workforce = await getOrSeedWorkforceState();
@@ -31,8 +31,9 @@ export async function POST(request: Request) {
 
   const body = (await request.json().catch(() => ({}))) as Body;
   const action = body.action ?? "START";
-  const cadenceMinutes = Math.min(240, Math.max(15, Math.floor(body.cadenceMinutes ?? 15)));
   const workforce = await getOrSeedWorkforceState();
+  const requestedCadence = action === "RESUME" ? workforce.autonomy?.cadenceMinutes : body.cadenceMinutes;
+  const cadenceMinutes = Math.min(240, Math.max(15, Math.floor(requestedCadence ?? 15)));
 
   if (action === "STOP") {
     const next = {
@@ -66,7 +67,12 @@ export async function POST(request: Request) {
     });
   }
 
-  if (workforce.autonomy?.enabled && workforce.autonomy.runId) {
+  // RESUME: after a server restart the old durable run is gone even though the
+  // switch is still on. Start a fresh run; a new loop token makes any old run exit.
+  if (action === "RESUME" && !workforce.autonomy?.enabled) {
+    return Response.json({ ok: true, resumed: false, note: "24/7 loop is switched off; nothing to resume." });
+  }
+  if (action === "START" && workforce.autonomy?.enabled && workforce.autonomy.runId) {
     return Response.json({ ok: true, autonomy: workforce.autonomy, alreadyRunning: true });
   }
 
@@ -103,13 +109,16 @@ export async function POST(request: Request) {
       domain: "CORE",
       source: "jarvis.workforce.control",
       importance: "IMPORTANT",
-      summary: "Himie Johnson Ventures workforce started. Agents are on duty on a 15-minute operating cycle and remain active until Dwight pauses the team.",
+      summary: action === "RESUME"
+        ? "JARVIS restarted: the 24/7 workforce loop resumed automatically."
+        : "Himie Johnson Ventures workforce started. Agents are on duty on a 15-minute operating cycle and remain active until Dwight pauses the team.",
     }));
 
     return Response.json({
       ok: true,
       autonomy: next.autonomy,
-      note: "Durable JARVIS workforce started.",
+      resumed: action === "RESUME",
+      note: action === "RESUME" ? "24/7 loop resumed." : "Durable JARVIS workforce started.",
     });
   } catch (error) {
     const failed = {

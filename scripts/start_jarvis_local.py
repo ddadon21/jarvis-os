@@ -86,6 +86,32 @@ def post_workforce(env: dict[str, str], body: dict, timeout: int = 180) -> dict:
             return {"ok": False, "error": f"HTTP {error.code}"}
 
 
+def resume_loop(env: dict[str, str]) -> None:
+    """A fresh server has no running 24/7 loop. If the switch is on, start it again."""
+    request = urllib.request.Request(
+        "http://localhost:3000/api/workforce/always-on",
+        data=json.dumps({"action": "RESUME"}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    auth_header(request, env)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        if error.code == 401:
+            print("\n24/7 loop: could not resume (owner login is on; add CRON_SECRET to .env.local).")
+        else:
+            print(f"\n24/7 loop: resume failed (HTTP {error.code}). Press START 24/7 on the Workforce page.")
+        return
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        print("\n24/7 loop: resume failed:", error)
+        return
+    if result.get("resumed"):
+        print("\n24/7 loop: was on before the restart, resumed automatically.")
+        time.sleep(5)  # let the first cycle land before the status board
+
+
 def test_ai(env: dict[str, str]) -> int:
     """Make one tiny real call to each AI provider (a fraction of a cent)."""
     print("\nAI PROVIDER TEST")
@@ -362,6 +388,9 @@ def main() -> int:
         start_window("JARVIS WORKFLOWS", "npx workflow web")
 
     health = wait_for_health(read_env(ENV_FILE))
+    if health is not None and not health.get("_auth"):
+        resume_loop(read_env(ENV_FILE))
+        health = fetch_health(read_env(ENV_FILE)) or health
     print_health(health)
 
     if not args.no_browser and health is not None:
