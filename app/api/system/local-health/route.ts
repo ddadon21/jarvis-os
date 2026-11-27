@@ -1,5 +1,5 @@
 import { agentModel } from "../../../../lib/jarvis-models";
-import { durableConfigured, durableContext } from "../../../../lib/jarvis-db";
+import { durableConfigured, durableContext, getLastWorkspaceError, supabaseServerUrl } from "../../../../lib/jarvis-db";
 import { getLastDurableWrite, getWorkforceState } from "../../../../lib/jarvis-runtime";
 import { getLocalAgentPresence } from "../../../../lib/trading-device-link";
 
@@ -22,7 +22,10 @@ export async function GET() {
   } else {
     const ctx = await durableContext().catch(() => null);
     const lastWrite = getLastDurableWrite();
-    if (!ctx) database = { state: "OFFLINE", detail: "Supabase key set, but the primary workspace could not be reached." };
+    if (!ctx) {
+      const host = supabaseServerUrl().replace(/^https?:\/\//, "");
+      database = { state: "OFFLINE", detail: `${host}: ${getLastWorkspaceError() ?? "primary workspace could not be reached."}` };
+    }
     else if (lastWrite && !lastWrite.ok) database = { state: "DEGRADED", detail: `Reachable, but the last save failed: ${lastWrite.error}` };
     else database = { state: "ONLINE", detail: "Supabase reachable; state is saved across restarts." };
   }

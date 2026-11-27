@@ -14,6 +14,12 @@ const WORKSPACE_TTL_MS = 10 * 60_000;
 let client: SupabaseClient | null | undefined;
 let workspaceCache: { id: string; at: number } | null = null;
 const warned = new Set<string>();
+let lastWorkspaceError: string | null = null;
+
+/** Why the primary workspace lookup last failed (for local diagnostics), or null. */
+export function getLastWorkspaceError(): string | null {
+  return lastWorkspaceError;
+}
 
 export function supabaseServerKey(): string | null {
   return process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || null;
@@ -47,13 +53,18 @@ export async function primaryWorkspaceId(): Promise<string | null> {
   try {
     const { data, error } = await db.from("jarvis_workspaces").select("id").eq("slug", "primary").maybeSingle();
     if (error || !data?.id) {
-      warnOnce("workspace", error?.message ?? "primary workspace not found");
+      lastWorkspaceError = error?.message
+        ? `Supabase said: ${error.message}`
+        : "Connected, but the jarvis_workspaces table has no 'primary' row (run the supabase/migrations SQL).";
+      warnOnce("workspace", lastWorkspaceError);
       return null;
     }
+    lastWorkspaceError = null;
     workspaceCache = { id: String(data.id), at: Date.now() };
     return workspaceCache.id;
   } catch (error) {
-    warnOnce("workspace", error instanceof Error ? error.message : "lookup failed");
+    lastWorkspaceError = "Could not reach Supabase: " + (error instanceof Error ? error.message : "lookup failed");
+    warnOnce("workspace", lastWorkspaceError);
     return null;
   }
 }
