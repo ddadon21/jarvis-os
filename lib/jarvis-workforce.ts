@@ -5,6 +5,7 @@ import { getJarvisIntegrationRegistry } from "./jarvis-integration-registry";
 import { JARVIS_BALANCED_GOVERNANCE, JARVIS_OPERATING_DOCTRINE } from "./jarvis-core-policy";
 import { infrastructureCheck, integrationsCheck, securityCheck } from "./workforce-checks";
 import { runAgentTask } from "./workforce-agents";
+import { compareClaims, freshClaims, groupsToRecheck, needsRecheck, parseCheckEvidence, recheckVerdict, type CheckGroup, type FreshChecks } from "./workforce-verify";
 import { recordApproval } from "./approvals";
 import {
   AgentId,
@@ -334,7 +335,7 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
   tasks = executed.tasks;
   agents = executed.agents;
 
-  tasks = applyTruthVerification(tasks, now);
+  tasks = await verifyMeasuredClaims(applyTruthVerification(tasks, now), new Date().toISOString());
   tasks = updateTask(tasks, supervisorTaskResult.task.id, { status: "RUNNING", result: null, blockedReason: null });
   const qa = auditCycle(
     agents,
@@ -354,7 +355,7 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
       ? [qa.hasErrors ? "At least one agent reported an error." : null, ...systemDegraded.flatMap((check) => check.findings.length ? check.findings : [check.summary])].filter(Boolean).join(" ")
       : null,
   });
-  tasks = applyTruthVerification(tasks, now);
+  tasks = await verifyMeasuredClaims(applyTruthVerification(tasks, new Date().toISOString()), new Date().toISOString());
 
   const executiveSummary = synthesizeExecutiveSummary({
     tradingResult,
@@ -709,12 +710,18 @@ function defaultDefinitionOfDone(input: { title: string; assignedTo?: string; do
 
 /**
  * Honest proof states:
- * - VERIFIED: the outcome rests on a measured machine check (evidence "check:…").
- * - OBSERVED: grounded in tool output or recorded evidence, but not machine-verified.
+ * - VERIFIED: the Supervisor re-ran the measured checks itself and got the same answer
+ *   (set only by verifyMeasuredClaims, never from the evidence label alone).
+ * - OBSERVED: grounded in tool output or recorded evidence, but not independently re-checked.
  * - CLAIMED: completion without evidence.
+ * - DISPUTED: the run failed, or an independent re-check contradicted the claim.
  */
 function applyTruthVerification(tasks: AgentTask[], checkedAt: string) {
   return tasks.map((task) => {
+    // Keep a re-check verdict that is still current for this version of the task.
+    const v = task.verification;
+    if (v?.method === "RECHECK" && v.checkedAt && Date.parse(v.checkedAt) >= Date.parse(task.updatedAt)) return task;
+
     if (task.status !== "DONE") {
       if (task.status === "FAILED" && task.result) {
         return {
@@ -725,6 +732,7 @@ function applyTruthVerification(tasks: AgentTask[], checkedAt: string) {
             checkedAt,
             rationale: "The outcome did not complete cleanly; the result is kept as failure evidence, not success.",
             evidenceCount: task.evidence.length,
+            method: "HEURISTIC" as const,
           },
         };
       }
@@ -732,27 +740,62 @@ function applyTruthVerification(tasks: AgentTask[], checkedAt: string) {
     }
 
     const evidence = task.evidence.filter((item) => item.trim().length > 0);
-    const measured = evidence.some((item) => item.startsWith("check:"));
     const hasResult = Boolean(task.result?.trim());
-    const state =
-      measured && hasResult ? "VERIFIED" as const :
-      evidence.length > 0 && hasResult ? "OBSERVED" as const :
-      "CLAIMED" as const;
-    const checkedBy = "SUPERVISOR" as const;
+    const state = evidence.length > 0 && hasResult ? "OBSERVED" as const : "CLAIMED" as const;
 
     return {
       ...task,
       verification: {
         state,
-        checkedBy,
+        checkedBy: "SUPERVISOR" as const,
         checkedAt,
         rationale:
-          state === "VERIFIED"
-            ? "Outcome rests on a measured machine check recorded as evidence."
-            : state === "OBSERVED"
-              ? "Outcome is grounded in tool output or recorded evidence, but no machine check confirms it."
-              : "Completion was reported without evidence; treat it as a claim.",
+          state === "OBSERVED"
+            ? "Outcome is grounded in tool output or recorded evidence, but the Supervisor has not independently re-checked it."
+            : "Completion was reported without evidence; treat it as a claim.",
         evidenceCount: evidence.length,
+        method: "HEURISTIC" as const,
+      },
+    };
+  });
+}
+
+/**
+ * Supervisor verification: for every recently finished task that reports measured
+ * "check:" results, re-run those same checks now and compare. Only a matching
+ * re-check makes a task VERIFIED; a contradiction makes it DISPUTED.
+ */
+async function verifyMeasuredClaims(tasks: AgentTask[], checkedAt: string): Promise<AgentTask[]> {
+  const nowMs = Date.parse(checkedAt);
+  const pending = tasks.filter((task) => needsRecheck(task, nowMs));
+  if (!pending.length) return tasks;
+
+  const groups = new Set<CheckGroup>(pending.flatMap((task) => groupsToRecheck(parseCheckEvidence(task.evidence))));
+  const fresh: FreshChecks = {};
+  const safe = async (run: () => Promise<{ evidence: string[] }> | { evidence: string[] }) => {
+    try { return (await run()).evidence; } catch { return []; }
+  };
+  await Promise.all([
+    groups.has("infra") ? safe(infrastructureCheck).then((e) => { fresh.infra = e; }) : null,
+    groups.has("security") ? safe(securityCheck).then((e) => { fresh.security = e; }) : null,
+    groups.has("integrations") ? safe(integrationsCheck).then((e) => { fresh.integrations = e; }) : null,
+  ]);
+  const freshMap = freshClaims(fresh);
+
+  const pendingIds = new Set(pending.map((task) => task.id));
+  return tasks.map((task) => {
+    if (!pendingIds.has(task.id)) return task;
+    const verdict = recheckVerdict(compareClaims(parseCheckEvidence(task.evidence), freshMap));
+    return {
+      ...task,
+      evidence: [...task.evidence.filter((line) => !line.startsWith("recheck:")), `recheck:${verdict.state.toLowerCase()}@${checkedAt}`].slice(0, 40),
+      verification: {
+        state: verdict.state,
+        checkedBy: "SUPERVISOR" as const,
+        checkedAt,
+        rationale: verdict.rationale,
+        evidenceCount: task.evidence.length,
+        method: verdict.state === "OBSERVED" ? "HEURISTIC" as const : "RECHECK" as const,
       },
     };
   });
@@ -1439,7 +1482,7 @@ export async function runWorkforceTaskNow(taskId: string): Promise<AgentTask | n
   const now = new Date().toISOString();
   const queued = updateTask(state.tasks ?? [], taskId, { status: "QUEUED" });
   const executed = await executeQueuedTasks(queued, state.agents, now, taskId);
-  const tasks = applyTruthVerification(executed.tasks, now);
+  const tasks = await verifyMeasuredClaims(applyTruthVerification(executed.tasks, now), new Date().toISOString());
   await setWorkforceState({ ...state, tasks: pruneTasks(tasks), agents: executed.agents });
   return tasks.find((item) => item.id === taskId) ?? null;
 }

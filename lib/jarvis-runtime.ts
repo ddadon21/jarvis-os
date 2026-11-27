@@ -96,6 +96,8 @@ export type TaskVerification = {
   checkedAt: string | null;
   rationale: string;
   evidenceCount: number;
+  /** RECHECK: the Supervisor re-ran the measurement itself. HEURISTIC: labelled from the evidence alone. */
+  method?: "RECHECK" | "HEURISTIC";
 };
 
 export type WorkforceWorldSignal = {
@@ -352,6 +354,7 @@ const WORKFORCE_STATE_KEY = "jarvis:runtime:workforce:v1";
 const WORKFORCE_SNAPSHOT_KEY = "runtime.workforce.v2";
 const SUPABASE_FALLBACK_URL = "https://cubkgxdhkehmzczbvczy.supabase.co";
 const FINANCE_STATE_KEY = "jarvis:runtime:finance:v2";
+const FINANCE_SNAPSHOT_KEY = "runtime.finance.v2";
 const DURABLE_RUNTIME_TTL = 60 * 60 * 24 * 365;
 
 type FallbackStore = Map<string, unknown>;
@@ -483,66 +486,90 @@ async function workforceServiceClient() {
   });
 }
 
-async function readDurableWorkforceState(): Promise<WorkforceState | null> {
+async function primaryWorkspaceId(supabase: NonNullable<Awaited<ReturnType<typeof workforceServiceClient>>>) {
+  const { data: workspace, error } = await supabase
+    .from("jarvis_workspaces")
+    .select("id")
+    .eq("slug", "primary")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return (workspace?.id as string | undefined) ?? null;
+}
+
+/** Outcome of the most recent durable snapshot write, for local diagnostics. */
+export type DurableWriteStatus = { ok: boolean; at: string; key: string; error: string | null };
+let lastDurableWrite: DurableWriteStatus | null = null;
+export function getLastDurableWrite(): DurableWriteStatus | null {
+  return lastDurableWrite;
+}
+
+async function readDurableSnapshot<T>(stateKey: string): Promise<T | null> {
   const supabase = await workforceServiceClient();
   if (!supabase) return null;
-
   try {
-    const { data: workspace } = await supabase
-      .from("jarvis_workspaces")
-      .select("id")
-      .eq("slug", "primary")
-      .maybeSingle();
-    if (!workspace?.id) return null;
-
+    const workspaceId = await primaryWorkspaceId(supabase);
+    if (!workspaceId) return null;
     const { data } = await supabase
       .from("jarvis_state_snapshots")
       .select("payload")
-      .eq("workspace_id", workspace.id)
-      .eq("state_key", WORKFORCE_SNAPSHOT_KEY)
+      .eq("workspace_id", workspaceId)
+      .eq("state_key", stateKey)
       .maybeSingle();
-
     const payload = data?.payload as { format?: unknown; data?: unknown } | null | undefined;
     if (payload?.format !== "runtime-json" || !payload.data || typeof payload.data !== "object") return null;
-    return payload.data as WorkforceState;
+    return payload.data as T;
   } catch {
     return null;
   }
 }
 
-async function writeDurableWorkforceState(state: WorkforceState): Promise<void> {
+async function writeDurableSnapshot(stateKey: string, data: unknown, source: string, clientUpdatedAt: string): Promise<void> {
   const supabase = await workforceServiceClient();
   if (!supabase) return;
-
+  const at = new Date().toISOString();
   try {
-    const { data: workspace } = await supabase
-      .from("jarvis_workspaces")
-      .select("id")
-      .eq("slug", "primary")
-      .maybeSingle();
-    if (!workspace?.id) return;
-
-    await supabase
+    const workspaceId = await primaryWorkspaceId(supabase);
+    if (!workspaceId) throw new Error("primary workspace row not found (run supabase/migrations)");
+    const { error } = await supabase
       .from("jarvis_state_snapshots")
       .upsert({
-        workspace_id: workspace.id,
-        state_key: WORKFORCE_SNAPSHOT_KEY,
+        workspace_id: workspaceId,
+        state_key: stateKey,
         version: 1,
-        payload: { format: "runtime-json", data: state },
-        source: "JARVIS WORKFORCE",
-        client_updated_at: state.lastCycleAt ?? new Date().toISOString(),
+        payload: { format: "runtime-json", data },
+        source,
+        client_updated_at: clientUpdatedAt,
       }, { onConflict: "workspace_id,state_key" });
-  } catch {
-    // Runtime Cache remains available if durable persistence temporarily fails.
+    if (error) throw new Error(error.message);
+    lastDurableWrite = { ok: true, at, key: stateKey, error: null };
+  } catch (error) {
+    // Never fail the caller, but never hide it either: the next restart would lose this state.
+    const message = error instanceof Error ? error.message : "unknown error";
+    lastDurableWrite = { ok: false, at, key: stateKey, error: message };
+    console.warn(`[jarvis] durable save of ${stateKey} failed: ${message}`);
   }
 }
 
+async function readDurableWorkforceState(): Promise<WorkforceState | null> {
+  return readDurableSnapshot<WorkforceState>(WORKFORCE_SNAPSHOT_KEY);
+}
+
+async function writeDurableWorkforceState(state: WorkforceState): Promise<void> {
+  await writeDurableSnapshot(WORKFORCE_SNAPSHOT_KEY, state, "JARVIS WORKFORCE", state.lastCycleAt ?? new Date().toISOString());
+}
+
 export async function getFinanceState(): Promise<FinanceRuntimeState | null> {
-  return readValue<FinanceRuntimeState>(FINANCE_STATE_KEY);
+  const cached = await readValue<FinanceRuntimeState>(FINANCE_STATE_KEY);
+  if (cached) return cached;
+  // A local restart empties the in-memory cache: reload the last saved finance picture.
+  const durable = await readDurableSnapshot<FinanceRuntimeState>(FINANCE_SNAPSHOT_KEY);
+  if (durable) await writeValue(FINANCE_STATE_KEY, durable);
+  return durable;
 }
 
 export async function setFinanceState(state: FinanceRuntimeState): Promise<void> {
   await writeValue(FINANCE_STATE_KEY, state);
+  await writeDurableSnapshot(FINANCE_SNAPSHOT_KEY, state, "JARVIS FINANCE", new Date().toISOString());
 }
 
 export function createRuntimeEvent(input: {

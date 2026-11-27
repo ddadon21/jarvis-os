@@ -145,9 +145,15 @@ function buildTools(agent: AgentState, task: AgentTask, state: { evidence: strin
     });
   }
   if (domain === "CORE") {
-    tools.run_infrastructure_check = tool({ description: "Measure runtime cache and durable storage health.", inputSchema: z.object({}), execute: async () => compact(await infrastructureCheck()) });
-    tools.run_security_check = tool({ description: "Check owner login, cron auth and credential configuration (never returns secret values).", inputSchema: z.object({}), execute: async () => compact(securityCheck()) });
-    tools.run_integrations_check = tool({ description: "Check Local Agent presence/version and market data freshness.", inputSchema: z.object({}), execute: async () => compact(await integrationsCheck()) });
+    // The raw "check:" measurements are kept as evidence so the Supervisor can re-run
+    // the same checks afterwards and verify the agent's claim independently.
+    const measured = <T extends { evidence: string[] }>(result: T) => {
+      state.evidence.push(...result.evidence);
+      return compact(result);
+    };
+    tools.run_infrastructure_check = tool({ description: "Measure runtime cache and durable storage health.", inputSchema: z.object({}), execute: async () => measured(await infrastructureCheck()) });
+    tools.run_security_check = tool({ description: "Check owner login, cron auth and credential configuration (never returns secret values).", inputSchema: z.object({}), execute: async () => measured(securityCheck()) });
+    tools.run_integrations_check = tool({ description: "Check Local Agent presence/version and market data freshness.", inputSchema: z.object({}), execute: async () => measured(await integrationsCheck()) });
   }
   if (agent.id === "DEAL_FINDER" && process.env.ANTHROPIC_API_KEY) {
     tools.web_search = anthropic.tools.webSearch_20250305({ maxUses: 5 }) as unknown as ToolSet[string];
@@ -200,7 +206,7 @@ export async function runAgentTask(agent: AgentState, task: AgentTask, context: 
     const evidence = [
       ...calls.map((name) => `tool:${name}`),
       ...state.evidence,
-    ].slice(0, 30);
+    ].slice(0, 40);
     return {
       ok: Boolean(result.text.trim()),
       result: result.text.trim().slice(0, 2000) || "Agent finished without a written result.",

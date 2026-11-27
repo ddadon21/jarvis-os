@@ -13,7 +13,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import json
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,18 +29,83 @@ def command(name: str) -> str | None:
     return shutil.which(name)
 
 
-def read_env_keys(path: Path) -> set[str]:
+def read_env(path: Path) -> dict[str, str]:
     if not path.exists():
-        return set()
-    keys: set[str] = set()
+        return {}
+    values: dict[str, str] = {}
     for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        if key.strip() and value.strip():
-            keys.add(key.strip())
-    return keys
+        value = value.strip().strip('"').strip("'")
+        if key.strip() and value:
+            values[key.strip()] = value
+    return values
+
+
+def read_env_keys(path: Path) -> set[str]:
+    return set(read_env(path))
+
+
+HEALTH_URL = "http://localhost:3000/api/system/local-health"
+HEALTH_ROWS = (
+    ("app", "APP"),
+    ("database", "DATABASE"),
+    ("aiModel", "AI MODEL"),
+    ("workflow", "WORKFLOW ENGINE"),
+    ("localAgent", "LOCAL AGENT / OBSERVER"),
+    ("claudeCode", "CLAUDE CODE"),
+)
+
+
+def fetch_health(env: dict[str, str]) -> dict | None:
+    request = urllib.request.Request(HEALTH_URL)
+    # When owner login is on, an automation secret from .env.local lets the launcher read health.
+    for name in ("JARVIS_WORKFORCE_SECRET", "CRON_SECRET", "JARVIS_EVENT_SECRET"):
+        if len(env.get(name, "")) >= 16:
+            request.add_header("Authorization", "Bearer " + env[name])
+            break
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        if error.code == 401:
+            return {"_auth": True}
+        return None
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+def wait_for_health(env: dict[str, str], timeout_s: int = 150) -> dict | None:
+    deadline = time.time() + timeout_s
+    print("\nWaiting for JARVIS to answer (first start compiles, up to ~2 min)", end="", flush=True)
+    while time.time() < deadline:
+        health = fetch_health(env)
+        if health is not None:
+            print()
+            return health
+        print(".", end="", flush=True)
+        time.sleep(3)
+    print()
+    return None
+
+
+def print_health(health: dict | None) -> None:
+    print("\nJARVIS STATUS")
+    print("-" * 64)
+    if health is None:
+        print("  APP                     OFFLINE  no answer from localhost:3000.")
+        print("  Check the JARVIS APP window for a red error.")
+        return
+    if health.get("_auth"):
+        print("  APP                     ONLINE   but owner login blocks the status check.")
+        print("  Add CRON_SECRET (16+ characters) to .env.local to see the full status here.")
+        return
+    for key, label in HEALTH_ROWS:
+        row = health.get(key) or {}
+        state = row.get("state", "UNKNOWN")
+        print(f"  {label:<23} {state:<8} {row.get('detail', '')}")
 
 
 def run_checked(args: list[str]) -> None:
@@ -60,7 +128,12 @@ def main() -> int:
     parser.add_argument("--install", action="store_true", help="Run npm install even if node_modules exists.")
     parser.add_argument("--no-workflow-ui", action="store_true", help="Do not launch the Workflow inspector.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open JARVIS Core automatically.")
+    parser.add_argument("--status", action="store_true", help="Only print the status of an already running JARVIS.")
     args = parser.parse_args()
+
+    if args.status:
+        print_health(fetch_health(read_env(ENV_FILE)))
+        return 0
 
     print("\nJARVIS LOCAL OPERATOR")
     print("=" * 64)
@@ -96,10 +169,8 @@ def main() -> int:
             for key in ("NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY")
         )
         print("\nEnvironment:")
-        print("  model provider:", "READY" if model_ready else "MISSING ANTHROPIC_API_KEY / OPENAI_API_KEY")
+        print("  model provider:", "READY" if model_ready else "MISSING ANTHROPIC_API_KEY / OPENAI_API_KEY (plain-code checks still run)")
         print("  durable Supabase:", "READY" if supabase_ready else "INCOMPLETE (local app can run, durable state may not)")
-        if not model_ready:
-            print("  IMPORTANT: AI_GATEWAY_API_KEY alone does not currently activate workforce-agents.ts.")
 
     if args.install or not (ROOT / "node_modules").exists():
         print("\nInstalling Node dependencies...")
@@ -116,8 +187,10 @@ def main() -> int:
         time.sleep(1)
         start_window("JARVIS WORKFLOWS", "npx workflow web")
 
-    if not args.no_browser:
-        time.sleep(3)
+    health = wait_for_health(read_env(ENV_FILE))
+    print_health(health)
+
+    if not args.no_browser and health is not None:
         webbrowser.open("http://localhost:3000/work")
         webbrowser.open("http://localhost:3000/workforce")
 

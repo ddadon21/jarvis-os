@@ -16,11 +16,23 @@ export const JARVIS_MODELS = {
   gatewayVision: process.env.JARVIS_GATEWAY_VISION_MODEL || "google/gemini-3.6-flash",
 } as const;
 
-export type AgentModelChoice = { model: LanguageModel; provider: "Anthropic" | "OpenAI"; id: string };
+export type AgentModelChoice = { model: LanguageModel; provider: "Anthropic" | "OpenAI" | "Local"; id: string };
 
-/** Model for workforce agents: explicit override, else Claude when available, else GPT. */
+/**
+ * Model for workforce agents: a local OpenAI-compatible server (e.g. Ollama) when
+ * OPENAI_BASE_URL is set, else explicit override, else Claude, else GPT.
+ *
+ * Free local example (.env.local):
+ *   OPENAI_BASE_URL=http://localhost:11434/v1
+ *   OPENAI_API_KEY=ollama
+ *   JARVIS_AGENT_MODEL=qwen3:14b
+ */
 export function agentModel(): AgentModelChoice | null {
   const explicit = JARVIS_MODELS.agent;
+  if (process.env.OPENAI_BASE_URL && explicit) {
+    // Local servers speak the Chat Completions format, not OpenAI's newer Responses API.
+    return { model: openai.chat(explicit), provider: "Local", id: explicit };
+  }
   if (explicit) {
     if (explicit.startsWith("claude") && process.env.ANTHROPIC_API_KEY) return { model: anthropic(explicit), provider: "Anthropic", id: explicit };
     if (process.env.OPENAI_API_KEY) return { model: openai(explicit), provider: "OpenAI", id: explicit };
