@@ -5,6 +5,7 @@ on:
     branches:
       - claude/jarvis-ai-backend-Iw0x3
       - codex/observer-current-state
+      - claude/vibrant-turing-xl9x8l
     paths:
       - 'desktop/JarvisObserver/**'
       - 'desktop/JarvisObserver.CoreTests/**'
