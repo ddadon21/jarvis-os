@@ -144,6 +144,16 @@ internal sealed class ExecutionParser
             return null;
         }
 
+        // The order's own on-chart markers are still visible, only this scan could not
+        // fully read them: that is not evidence of a cancel. A draft or working order
+        // stays until the chart really shows no order.
+        if (HasOrderMarkers(rows))
+        {
+            _missingScans = 0;
+            _missingSince = null;
+            return null;
+        }
+
         _missingScans++;
         _missingSince ??= scanAt;
         var needed = _lastActiveStatus == "OPEN" ? ClearScansAfterPosition : ClearScansAfterOrder;
@@ -156,6 +166,16 @@ internal sealed class ExecutionParser
         _lastActiveStatus = null;
         return "JARVIS_OCR_EXECUTION|STATUS=FLAT|SINCE=" + _missingSince.Value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
     }
+
+    /// <summary>
+    /// On-chart order/position markers: a quantity + order type label ("1 Limit",
+    /// "Buy 2 Limit x") or a bracket/position chip ("1 | -400.00USD", "2 / +650.00").
+    /// Only drawn while an order or position exists.
+    /// </summary>
+    internal static bool HasOrderMarkers(IEnumerable<OcrRow> rows) =>
+        rows.Any(row =>
+            Regex.IsMatch(row.Text, @"(^|\s)\d+(?:\.\d+)?\s+(Limit|Stop)\b", RegexOptions.IgnoreCase) ||
+            Regex.IsMatch(row.Text, @"\d+\s*[|/]\s*[+\-−]\s*\$?\d[\d,]*(?:\.\d+)?"));
 
     internal static string? Field(string canonical, string key)
     {

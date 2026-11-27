@@ -1,3 +1,13 @@
+# JARVIS Local Agent 1.1.5
+
+## Orders stay until they are really gone (1.1.5)
+- A draft or working order used to drop back to WAITING after two scans the reader could not
+  fully parse (about 1.3 s), even with the order still on the chart. Now, while the order's
+  own markers are visible ("1 Limit", bracket chips such as "1 | -400.00USD"), the state is
+  kept. It clears only when the chart shows no order (two clean scans, as before).
+
+---
+
 # JARVIS Local Agent 1.1.4
 
 ## Display scaling fix (1.1.4)

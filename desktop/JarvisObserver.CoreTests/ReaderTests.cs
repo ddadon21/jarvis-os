@@ -53,6 +53,31 @@ internal static class ReaderTests
             return rows;
         }
 
+        // ---- A visible order is never cleared by unreadable scans (real Tradovate layout) ----
+        {
+            var ym = Mandatory.First(m => m.Root == "YM");
+            var parser = new ExecutionParser();
+            var t0 = new DateTime(2026, 11, 27, 23, 33, 40, DateTimeKind.Utc);
+            // Rows as Windows OCR split them on a real YM draft: "Buy" alone, "1 Limit",
+            // bracket chips with a divider, price axis labels cut to "50,".
+            var visible = Chart(ym);
+            visible.Add(new("Buy", 1274, 502, 28, 16));
+            visible.Add(new("1 Limit", 1356, 502, 60, 11));
+            visible.Add(new("1 | +650.00", 1311, 432, 80, 14));
+            visible.Add(new("• 1 | -400.00USD", 1297, 543, 120, 15));
+            visible.Add(new("50,", 1530, 502, 19, 14));
+            var markers = ExecutionParser.HasOrderMarkers(visible);
+            Check("order markers recognized on the real layout", markers);
+            var flats = Enumerable.Range(0, 10)
+                .Select(k => parser.Canonical(visible, t0.AddMilliseconds(700 * k), "YM"))
+                .Count(c => c?.Contains("STATUS=FLAT") == true);
+            Check("visible order never reads FLAT", flats == 0, $"{flats} FLAT reads");
+            var clean = Chart(ym);
+            Check("clean chart has no order markers", !ExecutionParser.HasOrderMarkers(clean));
+            var afterCancel = Enumerable.Range(10, 3).Select(k => parser.Canonical(clean, t0.AddMilliseconds(700 * k), "YM")).ToList();
+            Check("chart without the order clears", afterCancel.Any(c => c?.Contains("STATUS=FLAT") == true), string.Join(" | ", afterCancel));
+        }
+
         // ---- Mandatory instruments: draft, dragged draft, pending, long fill, short fill, cancel ----
         foreach (var i in Mandatory)
         {
