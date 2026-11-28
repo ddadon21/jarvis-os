@@ -196,18 +196,20 @@ export default function TradingCockpit() {
   }, []);
 
   useEffect(() => {
-    if (!controllerToken) {
-      setLink(null);
-      return;
-    }
+    // Without this browser's controller token (e.g. on the phone) the logged-in owner
+    // still gets the paired Observer's status read-only; only the pairing browser steers it.
     let cancelled = false;
 
     async function refreshLink() {
       try {
         const response = await fetch("/api/trading/link/status", {
           cache: "no-store",
-          headers: { Authorization: `Bearer ${controllerToken}` },
+          headers: controllerToken ? { Authorization: `Bearer ${controllerToken}` } : {},
         });
+        if (response.status === 401 && !controllerToken) {
+          if (!cancelled) setLink(null);
+          return;
+        }
         if (response.status === 401) {
           linkAuthFailures.current += 1;
           if (!cancelled && linkAuthFailures.current >= 3) {
@@ -290,7 +292,7 @@ export default function TradingCockpit() {
   const confidence = Math.round((observer?.confidence ?? 0) * 100);
 
   const controlWatching = link?.command === "WATCH";
-  const paired = Boolean(controllerToken && link && !linkAuthFailed);
+  const paired = Boolean(link && !linkAuthFailed);
   const frameAgeMs = link?.lastFrameAt ? Date.now() - Date.parse(link.lastFrameAt) : Number.POSITIVE_INFINITY;
   const frameFresh = Number.isFinite(frameAgeMs) && frameAgeMs < 45_000;
   const observationAgeMs = Date.now() - Date.parse(observer?.observedAt ?? "");
@@ -425,14 +427,14 @@ export default function TradingCockpit() {
             onClick={() => void setWatching(!controlWatching)}
             aria-pressed={controlWatching}
             aria-label={controlWatching ? "Pause observer" : "Start observer"}
-            title={paired ? "Control the paired Windows observer" : "Pair the Windows observer first"}
-            disabled={!paired}
+            title={paired ? (controllerToken ? "Control the paired Windows observer" : "View only: watch/pause from the browser that paired the Observer") : "Pair the Windows observer first"}
+            disabled={!paired || !controllerToken}
           >
             <span className="observer-record-ring">
               <span className="observer-record-core" />
             </span>
             <span className="observer-control-copy">
-              <small>{paired ? "OBSERVER CONTROL" : "PAIR REQUIRED"}</small>
+              <small>{paired ? (controllerToken ? "OBSERVER CONTROL" : "VIEW ONLY") : "PAIR REQUIRED"}</small>
               <strong>{controlWatching ? "WATCHING" : "PAUSED"}</strong>
               <em>{paired ? (link?.online ? "DESKTOP LINK ONLINE" : "PAIRED - WAITING FOR LOCAL AGENT HEARTBEAT") : "ENTER PAIR CODE BELOW"}</em>
             </span>

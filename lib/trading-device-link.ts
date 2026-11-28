@@ -741,6 +741,18 @@ export async function getLocalAgentPresence() {
   };
 }
 
+/**
+ * Read-only link status of the Local Agent that is currently heart-beating, for
+ * a logged-in owner on any device (e.g. the phone). Controlling the Observer
+ * still needs the controller token held by the browser that paired it.
+ */
+export async function getPresentObserverLinkStatus() {
+  const presence = await cacheGet<{ deviceId?: string }>(LOCAL_AGENT_PRESENCE_KEY);
+  if (!presence?.deviceId) return null;
+  const link = await loadLink(presence.deviceId);
+  return link ? safeLink(link) : null;
+}
+
 export async function getObserverLinkStatus(controllerToken: string) {
   const link = await resolveController(controllerToken);
   return link ? safeLink(link) : null;
