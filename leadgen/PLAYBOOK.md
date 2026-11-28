@@ -9,17 +9,23 @@ says otherwise.
 
 Read this whole file, then the "Lead Agent Notes" tab, before doing anything.
 
-## Where the work lives
+## Where the work lives (flow: Claude Sheet -> Google Sheet -> Gmail)
 - **Master workbook (work here):** Claude Sheet "Gwinnett Seller Leads",
-  https://claude.ai/artifact/MhrA1b7tcEP25nWeHbAuA7 (read/write with the Claude Docs connector,
+  https://claude.ai/artifact/MhrA1b7tcEP25nWeHbAuA7 (Claude Docs connector,
   `guide topic.sheets` first). One tab per day: `Nov 19 Leads (sent)`, `Nov 20 Leads`,
   `Nov 21 Leads`, `Nov 24 Leads`, `Nov 27 Leads`, plus `Candidates (to vet)`,
   `Revisit Later`, `Church Buildings`.
 - **Annie's copy:** Google Sheet https://docs.google.com/spreadsheets/d/1-1kW5dCvwWapZnBbexlku14jlTFTe5W52UKf4FDocak
-  (Google Sheets connector). Copy each finished, vetted day tab there with the same name.
+  (Google Sheets connector). Copy each finished day tab there with the same name and the
+  same 23 columns; links as `=HYPERLINK(url,"View on Zillow")`, $/Sqft as a formula,
+  checkboxes as TRUE/FALSE. Only lead tabs go there (no agent notes).
 - **Agent memory:** the "Lead Agent Notes" tab in the master workbook (create it if missing):
   columns `Date | What I did | Lessons (proposed) | Approved by Dwight? | Next run starts with`.
   Proposed lessons are only suggestions until Dwight marks them approved.
+- **Where the nightly run happens:** a scheduled task that wakes Dwight's Claude Code
+  session (the one that holds the Claude Docs, Google Sheets, Gmail and Zillow connectors),
+  01:41 New York time. A fresh scheduled session has no Claude Docs connector, so it can't
+  reach the master.
 
 ## Daily deliverable
 **20 vetted leads per day tab, no repeats** unless Dwight says so (a repeat is flagged
