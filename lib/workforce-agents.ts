@@ -23,7 +23,7 @@ export type AgentRunResult = {
   ok: boolean;
   result: string;
   evidence: string[];
-  followups: Array<{ title: string; assignedTo: string; rationale: string }>;
+  followups: Array<{ title: string; assignedTo: string; rationale: string; expectedOutput: string; definitionOfDone: string }>;
   toolCalls: number;
   model: string | null;
 };
@@ -58,11 +58,13 @@ function buildTools(agent: AgentState, task: AgentTask, state: { evidence: strin
       },
     }),
     propose_task: tool({
-      description: "Propose a follow-up task for an agent. It goes through governance (may wait for Dwight's approval).",
+      description: "Hand a follow-up task to an agent (another agent or yourself). It becomes real work for that agent and goes through governance (routine internal work runs automatically; external, financial or permission changes wait for Dwight). Say exactly what you need back.",
       inputSchema: z.object({
-        title: z.string().min(8).max(200),
-        assignedTo: z.enum(AGENT_IDS),
-        rationale: z.string().max(400),
+        title: z.string().min(8).max(200).describe("WHAT: the concrete task, phrased as an instruction."),
+        assignedTo: z.enum(AGENT_IDS).describe("TO: the agent who should do it."),
+        rationale: z.string().min(8).max(400).describe("WHY: what you found that makes this necessary."),
+        expectedOutput: z.string().min(8).max(300).describe("EXPECTED OUTPUT: what the receiving agent must hand back."),
+        definitionOfDone: z.string().min(8).max(300).describe("DEFINITION OF DONE: how anyone can check the task is finished."),
       }),
       execute: async (input) => {
         if (state.followups.length >= 3) return "limit reached: at most 3 follow-ups per task";

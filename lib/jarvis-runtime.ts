@@ -171,6 +171,18 @@ export type AgentTask = {
   definitionOfDone?: string;
   governance?: WorkforceGovernanceDecision;
   verification?: TaskVerification;
+  /** Set when another agent created this task: who handed it off, why, and what is expected back. */
+  handoff?: TaskHandoff;
+};
+
+export type TaskHandoff = {
+  fromAgent: AgentId;
+  fromTaskId: string;
+  why: string;
+  expectedOutput: string;
+  /** 1 = handed off by an agent working on Dwight's or the cycle's task; capped to stop runaway chains. */
+  depth: number;
+  createdAt: string;
 };
 
 export type WorkforceGap = {

@@ -157,6 +157,52 @@ def show_work(env: dict[str, str]) -> int:
     return 0
 
 
+def test_handoff(env: dict[str, str]) -> int:
+    """Supervisor hands work to the Trading Observer; the Trading Observer does it."""
+    print("\nHANDOFF TEST: Supervisor -> Trading Observer")
+    print("-" * 64)
+    if fetch_health(env) is None:
+        print("JARVIS is not running. Start it first: python scripts\\start_jarvis_local.py")
+        return 1
+    created = post_workforce(env, {
+        "action": "ADD_TASK",
+        "title": ("Run the infrastructure check, then use propose_task to hand the Trading Observer a task: "
+                  "summarize the last 30 days of journaled trade statistics. Do not do the trading part yourself."),
+        "assignedTo": "SUPERVISOR",
+        "domain": "CORE",
+        "priority": "HIGH",
+    }, timeout=60)
+    parent = created.get("task")
+    if not parent:
+        print("Could not create the task:", created.get("error", created))
+        return 1
+    print("1) Supervisor working (up to ~90 s)...")
+    parent = post_workforce(env, {"action": "RUN_TASK", "taskId": parent["id"]}).get("task") or {}
+    links = [e for e in parent.get("evidence", []) if e.startswith("handoff:")]
+    print("   Supervisor:", parent.get("status"), "|", (parent.get("result") or "")[:160].replace("\n", " "))
+    if not links:
+        print("\nRESULT: NOT PASSED - the Supervisor did not hand anything off this time (the AI chose not to).")
+        return 1
+    _, child_id, to_agent, child_status = links[0].split(":", 3)
+    print(f"   Handed to {to_agent} -> task {child_id[:8]} ({child_status})")
+    if child_status != "QUEUED":
+        print("\nRESULT: NOT PASSED - the handed-off task is", child_status, "(see the Workforce page).")
+        return 1
+    print("2) Trading Observer working on the handoff (up to ~90 s)...")
+    child = post_workforce(env, {"action": "RUN_TASK", "taskId": child_id}).get("task") or {}
+    handoff = child.get("handoff") or {}
+    evidence = child.get("evidence") or []
+    tools = [e.split(":", 1)[1] for e in evidence if e.startswith("tool:")]
+    model = next((e.split(":", 1)[1] for e in evidence if e.startswith("model:")), None)
+    print("   From:", handoff.get("fromAgent"), "| Why:", handoff.get("why"))
+    print("   Expected output:", handoff.get("expectedOutput"))
+    print("   Status:", child.get("status"), "| model:", model, "| tools:", ", ".join(tools) or "none")
+    print("   Report:", (child.get("result") or "")[:400].replace("\n", " "))
+    passed = child.get("status") == "DONE" and bool(model) and bool(tools) and handoff.get("fromAgent") == "SUPERVISOR"
+    print("\nRESULT:", "PASS - one agent handed real work to another, which did it with real tools." if passed else "NOT PASSED - see above.")
+    return 0 if passed else 1
+
+
 def test_agent(env: dict[str, str]) -> int:
     """Give the Supervisor one real job and show model, tool use, evidence and verification."""
     print("\nAGENT TEST: Supervisor -> infrastructure health report")
@@ -299,6 +345,7 @@ def main() -> int:
     parser.add_argument("--status", action="store_true", help="Only print the status of an already running JARVIS.")
     parser.add_argument("--work", action="store_true", help="List the latest saved workforce tasks.")
     parser.add_argument("--test-ai", action="store_true", help="Make one tiny real call to each AI provider.")
+    parser.add_argument("--test-handoff", action="store_true", help="Supervisor hands a task to the Trading Observer, which runs it.")
     parser.add_argument("--test-agent", action="store_true", help="Run one real Supervisor task against a running JARVIS.")
     args = parser.parse_args()
 
@@ -307,6 +354,9 @@ def main() -> int:
 
     if args.test_ai:
         return test_ai(read_env(ENV_FILE))
+
+    if args.test_handoff:
+        return test_handoff(read_env(ENV_FILE))
 
     if args.test_agent:
         return test_agent(read_env(ENV_FILE))

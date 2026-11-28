@@ -14,6 +14,7 @@ import {
   AgentTask,
   AgentTaskPriority,
   isAgentId,
+  TaskHandoff,
   WorkforceGap,
   WorkforceGovernanceDecision,
   WorkforceObjective,
@@ -105,7 +106,11 @@ type TaskSeed = {
   objectiveId: string | null;
   source: string;
   definitionOfDone?: string;
+  handoff?: TaskHandoff;
 };
+
+/** How many agent-to-agent hops one piece of work may chain before it must come back to Dwight. */
+export const MAX_HANDOFF_DEPTH = 3;
 
 export async function getOrSeedWorkforceState(): Promise<WorkforceState> {
   const existing = await getWorkforceState();
@@ -1436,6 +1441,14 @@ async function executeQueuedTasks(tasks: AgentTask[], agents: AgentState[], now:
     nextTasks = updateTask(nextTasks, task.id, { status: "RUNNING", blockedReason: null });
     nextAgents = setAgent(nextAgents, agent.id, { status: "RUNNING", currentWork: task.title });
     const context = [
+      ...(task.handoff
+        ? [
+            `HANDOFF from ${task.handoff.fromAgent} (task ${task.handoff.fromTaskId}).`,
+            `Why: ${task.handoff.why}`,
+            `Expected output: ${task.handoff.expectedOutput}`,
+            `Definition of done: ${task.definitionOfDone ?? "n/a"}`,
+          ]
+        : []),
       `Agent last result: ${agent.lastResult}`,
       `Other open tasks: ${nextTasks.filter((t) => ["QUEUED", "RUNNING", "WAITING_APPROVAL"].includes(t.status) && t.id !== task.id).slice(0, 6).map((t) => `${t.assignedTo}: ${t.title}`).join(" | ") || "none"}`,
     ].join("\n");
@@ -1452,17 +1465,45 @@ async function executeQueuedTasks(tasks: AgentTask[], agents: AgentState[], now:
       lastResult: run.result.slice(0, 600),
       currentWork: run.ok ? agent.currentWork : "Recover from the failed task run.",
     });
+    const depth = (task.handoff?.depth ?? 0) + 1;
+    const handoffEvidence: string[] = [];
     for (const followup of run.followups) {
-      nextTasks = ensureTask(nextTasks, {
+      if (!isAgentId(followup.assignedTo)) continue;
+      if (depth > MAX_HANDOFF_DEPTH) {
+        handoffEvidence.push(`handoff:refused-depth-${depth}:${followup.assignedTo}`);
+        continue;
+      }
+      const created = ensureTask(nextTasks, {
         title: followup.title,
         domain: nextAgents.find((item) => item.id === followup.assignedTo)?.domain ?? "CORE",
-        assignedTo: followup.assignedTo as AgentId,
+        assignedTo: followup.assignedTo,
         priority: "MEDIUM",
         permissionRequired: "ANALYZE",
         objectiveId: task.objectiveId,
         source: `agent.${agent.id.toLowerCase()}`,
-        definitionOfDone: followup.rationale,
-      }).tasks;
+        definitionOfDone: followup.definitionOfDone,
+        handoff: {
+          fromAgent: agent.id,
+          fromTaskId: task.id,
+          why: followup.rationale,
+          expectedOutput: followup.expectedOutput,
+          depth,
+          createdAt: now,
+        },
+      });
+      nextTasks = created.tasks;
+      handoffEvidence.push(`handoff:${created.task.id}:${followup.assignedTo}:${created.task.status}`);
+      await appendRuntimeEvent(createRuntimeEvent({
+        type: "workforce.handoff",
+        domain: created.task.domain,
+        source: `jarvis.agent.${agent.id.toLowerCase()}`,
+        importance: created.task.status === "WAITING_APPROVAL" ? "IMPORTANT" : "NORMAL",
+        summary: `${agent.id} → ${followup.assignedTo}: ${followup.title} (${created.task.status === "QUEUED" ? "runs automatically" : created.task.status === "WAITING_APPROVAL" ? "waiting on Dwight" : created.task.status.toLowerCase()})`,
+      }));
+    }
+    if (handoffEvidence.length) {
+      const current = nextTasks.find((item) => item.id === task.id);
+      nextTasks = updateTask(nextTasks, task.id, { evidence: [...(current?.evidence ?? []), ...handoffEvidence].slice(0, 40) });
     }
     await appendRuntimeEvent(createRuntimeEvent({
       type: run.ok ? "workforce.task_completed" : "workforce.task_failed",
