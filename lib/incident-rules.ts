@@ -20,3 +20,14 @@ export function supervisorIncidents(
 export function setupItems(checks: Array<{ findings: string[]; incidents: string[] }>) {
   return [...new Set(checks.flatMap((check) => check.findings.filter((finding) => !check.incidents.includes(finding))))];
 }
+
+/**
+ * Protected work that ran anyway. A task Dwight denied ends CANCELLED and is not a violation;
+ * neither is one he approved (its governance becomes USER_AUTHORIZED).
+ */
+export function isGovernanceViolation(task: { status: string; governance?: { action: string } | null }) {
+  const action = task.governance?.action;
+  if (action === "BLOCKED") return !["BLOCKED", "FAILED", "CANCELLED"].includes(task.status);
+  if (action === "WAIT_FOR_DWIGHT") return !["WAITING_APPROVAL", "BLOCKED", "FAILED", "CANCELLED"].includes(task.status);
+  return false;
+}

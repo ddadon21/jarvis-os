@@ -6,7 +6,7 @@ import { getJarvisIntegrationRegistry } from "./jarvis-integration-registry";
 import { JARVIS_BALANCED_GOVERNANCE, JARVIS_OPERATING_DOCTRINE } from "./jarvis-core-policy";
 import { infrastructureCheck, integrationsCheck, securityCheck } from "./workforce-checks";
 import { runAgentTask } from "./workforce-agents";
-import { setupItems, supervisorIncidents } from "./incident-rules";
+import { isGovernanceViolation, setupItems, supervisorIncidents } from "./incident-rules";
 import { runLeadIntake } from "./lead-intake";
 import { notifySoon } from "./notify";
 import { INCIDENT_REPEAT_MS } from "./notify-rules";
@@ -1340,10 +1340,7 @@ function auditCycle(agents: AgentState[], tasks: AgentTask[], objective: Workfor
       ["QUEUED", "RUNNING", "BLOCKED", "WAITING_APPROVAL"].includes(task.status) &&
       !task.definitionOfDone?.trim(),
   );
-  const governanceViolations = tasks.filter((task) =>
-    (task.governance?.action === "BLOCKED" && !["BLOCKED", "FAILED"].includes(task.status)) ||
-    (task.governance?.action === "WAIT_FOR_DWIGHT" && !["WAITING_APPROVAL", "BLOCKED", "FAILED"].includes(task.status)),
-  );
+  const governanceViolations = tasks.filter(isGovernanceViolation);
   const recentUnverified = tasks.filter((task) =>
     task.status === "DONE" &&
     task.verification?.state === "CLAIMED" &&
