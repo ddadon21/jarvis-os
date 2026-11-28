@@ -81,6 +81,8 @@ type TradingState = {
     todayTradeCount: number;
     remainingTrades: number;
     plannedRisk: number | null;
+    plannedReward?: number | null;
+    plannedRiskSource?: "CHART" | "ESTIMATED" | null;
     activeAlert: {
       id: string;
       rule: "TRADE_COUNT" | "RISK_LIMIT";
@@ -522,6 +524,20 @@ export default function TradingCockpit() {
               strong
             />
             <Metric label="READ CONF." value={showExecutionDetails ? `${confidence}%` : "—"} />
+            <Metric
+              label={guardrails?.plannedRiskSource === "ESTIMATED" ? "RISK $ (EST.)" : "RISK $"}
+              value={showExecutionDetails && guardrails?.plannedRisk != null ? money(-Math.abs(guardrails.plannedRisk)) : "—"}
+            />
+            <Metric
+              label="REWARD $"
+              value={showExecutionDetails && guardrails?.plannedReward != null ? money(Math.abs(guardrails.plannedReward)) : "—"}
+            />
+            <Metric
+              label="R : R"
+              value={showExecutionDetails && guardrails?.plannedRisk && guardrails.plannedReward != null
+                ? `1 : ${(Math.abs(guardrails.plannedReward) / Math.abs(guardrails.plannedRisk)).toFixed(2)}`
+                : "—"}
+            />
           </div>
         </article>
 

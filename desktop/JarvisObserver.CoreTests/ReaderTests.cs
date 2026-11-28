@@ -124,6 +124,7 @@ internal static class ReaderTests
             Check("real garbled entry price is read", e.GetValueOrDefault("ENTRY") == "50758", Dump(e));
             Check("real garbled-USD stop chip is read", e.GetValueOrDefault("STOP") == "50685", Dump(e));
             Check("real order side and size", e.GetValueOrDefault("SIDE") == "LONG" && e.GetValueOrDefault("QTY") == "2", Dump(e));
+            Check("risk dollars read from the real garbled stop chip", e.GetValueOrDefault("RISK") == "730", Dump(e));
         }
 
         // ---- Real right-click menu (19:24:08) is not a submitted order ----
@@ -344,6 +345,8 @@ internal static class ReaderTests
             var after = Enumerable.Range(1, n).Select(k => parser.Canonical(Chart(i), t.AddMilliseconds(700 * k))).ToList();
             Check("position not cleared before enough clean scans", s0?.Contains("STATUS=OPEN") == true && after.Take(n - 1).All(x => x is null), string.Join(" | ", after));
             Check("position cleared after enough clean scans", after[n - 1]?.Contains("STATUS=FLAT") == true);
+            var openFields = s0 is null ? new() : Fields(s0);
+            Check("an open position's own P&L line is never taken as reward", openFields.GetValueOrDefault("REWARD", "") == "", Dump(openFields));
             Check("position needs at least as much evidence as an order", ExecutionParser.ClearScansAfterPosition >= ExecutionParser.ClearScansAfterOrder);
             Check("unhealthy surface is not negative evidence", new ExecutionParser().Canonical(new List<OcrRow> { new("menu", 0, 0, 10, 10) }, t) is null);
         }

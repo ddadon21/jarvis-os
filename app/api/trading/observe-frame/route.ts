@@ -457,6 +457,8 @@ function mapFrameToObservation(frame: FrameRead, observedAt: string, previousOpe
       currentPrice: frame.currentPrice,
       stopPrice: frame.stopPrice,
       targetPrice: frame.targetPrice,
+      riskUsd: frame.riskUsd ?? null,
+      rewardUsd: frame.rewardUsd ?? null,
       openPnl: frame.openPnl,
       confidence: frame.confidence,
       observedAt,

@@ -32,6 +32,10 @@ export type TradingGuardrailState = {
   todayTradeCount: number;
   remainingTrades: number;
   plannedRisk: number | null;
+  /** Dollars to target; chart chip when shown, else contracts x target distance x point value. */
+  plannedReward?: number | null;
+  /** CHART: read from TradingView's bracket chips. ESTIMATED: computed from prices and point value. */
+  plannedRiskSource?: "CHART" | "ESTIMATED" | null;
   activeAlert: TradingRuleAlert | null;
   eventsToday: TradingRuleAlert[];
 };
@@ -46,6 +50,9 @@ export type TradingObserverState = {
   currentPrice: number | null;
   stopPrice: number | null;
   targetPrice: number | null;
+  /** Dollars at risk / to target as printed on the chart's bracket chips (positive). */
+  riskUsd?: number | null;
+  rewardUsd?: number | null;
   openPnl: number | null;
   confidence: number;
   observedAt: string | null;
@@ -506,6 +513,8 @@ function normalizeObserver(
     currentPrice: input?.currentPrice === null ? null : safeNullable(input?.currentPrice ?? previous?.currentPrice ?? null),
     stopPrice: input?.stopPrice === null ? null : safeNullable(input?.stopPrice ?? previous?.stopPrice ?? null),
     targetPrice: input?.targetPrice === null ? null : safeNullable(input?.targetPrice ?? previous?.targetPrice ?? null),
+    riskUsd: input?.riskUsd === null ? null : safeNullable(input?.riskUsd ?? previous?.riskUsd ?? null),
+    rewardUsd: input?.rewardUsd === null ? null : safeNullable(input?.rewardUsd ?? previous?.rewardUsd ?? null),
     openPnl: input?.openPnl === null ? null : safeNullable(input?.openPnl ?? previous?.openPnl ?? null),
     confidence: Math.max(0, Math.min(1, safeNumber(input?.confidence ?? previous?.confidence ?? 0))),
     observedAt: normalizeDate(input?.observedAt ?? observedAt ?? previous?.observedAt ?? null),
@@ -535,7 +544,9 @@ function buildGuardrails(
   const riskTargetDollars = rules.riskTargetDollars;
   const todayTradeCount = todayEntries.length;
   const remainingTrades = Math.max(0, maxTradesPerDay - todayTradeCount);
-  const plannedRisk = estimatePlannedRisk(observer, rules.pointValues);
+  const plannedRisk = observer.riskUsd ?? estimatePlannedRisk(observer, rules.pointValues);
+  const plannedReward = observer.rewardUsd ?? estimatePlannedReward(observer, rules.pointValues);
+  const plannedRiskSource = observer.riskUsd != null ? "CHART" as const : plannedRisk != null ? "ESTIMATED" as const : null;
   const preparing = observer.intentState === "PREPARING" || observer.status === "PENDING";
   let activeAlert: TradingRuleAlert | null = null;
 
@@ -576,9 +587,19 @@ function buildGuardrails(
     todayTradeCount,
     remainingTrades,
     plannedRisk,
+    plannedReward,
+    plannedRiskSource,
     activeAlert,
     eventsToday: eventsToday.slice(-50),
   };
+}
+
+function estimatePlannedReward(observer: TradingObserverState, overrides?: Record<string, number>): number | null {
+  if (observer.entryPrice == null || observer.targetPrice == null || observer.quantity == null || observer.quantity <= 0 || !observer.symbol) return null;
+  const value = pointValue(observer.symbol, overrides);
+  if (value == null) return null;
+  const reward = Math.abs(observer.targetPrice - observer.entryPrice) * value * observer.quantity;
+  return Number.isFinite(reward) ? Math.round(reward * 100) / 100 : null;
 }
 
 function estimatePlannedRisk(observer: TradingObserverState, overrides?: Record<string, number>): number | null {

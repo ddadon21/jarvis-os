@@ -1,3 +1,12 @@
+# JARVIS Local Agent 1.1.8
+
+## Dollar risk and reward (1.1.8)
+- Sends `RISK=` and `REWARD=` exactly as TradingView prints them on the bracket chips
+  ("1 | -380.00 USD", "1 | +695.00 USD"). JARVIS shows RISK $, REWARD $ and R : R in Current
+  State and falls back to contracts x distance x point value (marked EST.) when no chip is read.
+
+---
+
 # JARVIS Local Agent 1.1.7
 
 ## Reads real Tradovate screens (1.1.7), fixed against Dwight's own OCR history

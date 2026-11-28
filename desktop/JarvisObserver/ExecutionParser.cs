@@ -114,7 +114,7 @@ internal sealed class ExecutionParser
     /// <summary>Above this a "quantity" is a misread price, not a contract or lot count.</summary>
     public const double MaxPlausibleQuantity = 1000;
 
-    private static readonly string[] StickyKeys = { "SYMBOL", "SIDE", "QTY", "TYPE", "ENTRY", "STOP", "TARGET" };
+    private static readonly string[] StickyKeys = { "SYMBOL", "SIDE", "QTY", "TYPE", "ENTRY", "STOP", "TARGET", "RISK", "REWARD" };
     private readonly Dictionary<string, (string Value, DateTime At)> _sticky = new();
 
     private int _missingScans;
@@ -144,7 +144,7 @@ internal sealed class ExecutionParser
             _missingScans = 0;
             _missingSince = null;
             _lastActiveStatus = Field(canonical, "STATUS");
-            return Stabilize(canonical, scanAt);
+            return Stabilize(WithMoney(canonical, rows), scanAt);
         }
 
         // Negative evidence needs a healthy chart surface: enough text and a
@@ -217,6 +217,33 @@ internal sealed class ExecutionParser
     /// stop/target from the bracket money chips, side from the label, the line colour,
     /// or the stop's position. A visible order therefore never reads as "no order".
     /// </summary>
+    /// <summary>
+    /// Adds RISK= and REWARD= (positive dollars) exactly as TradingView prints them on the
+    /// bracket chips ("1 | -380.00 USD" / "1 | +695.00 USD"). Only qty-and-divider chips
+    /// count once a position is open, so the position's own P&L line is never taken as reward.
+    /// </summary>
+    internal static string WithMoney(string canonical, List<OcrRow> rows)
+    {
+        if (Field(canonical, "RISK") is not null) return canonical;
+        var open = Field(canonical, "STATUS") == "OPEN";
+        var chips = rows
+            .Where(row => open
+                ? Regex.IsMatch(NormalizeNumerals(row.Text), @"\d+\s*[|/IlL!]\s*[+\-−]\s*\$?\d")
+                : IsMoneyChip(row.Text))
+            .Select(row => (row, amount: ChipAmount(row.Text)))
+            .Where(item => item.amount is not null)
+            .ToList();
+        var label = rows.FirstOrDefault(row => OrderLabel.IsMatch(NormalizeNumerals(row.Text)));
+        double? Pick(bool negative) => chips
+            .Where(item => negative ? item.amount < 0 : item.amount > 0)
+            .OrderBy(item => label is null ? 0 : VerticalDistance(item.row, label))
+            .Select(item => (double?)Math.Abs(item.amount!.Value))
+            .FirstOrDefault();
+        var risk = Pick(negative: true);
+        var reward = Pick(negative: false);
+        return canonical + $"|RISK={Format(risk)}|REWARD={Format(reward)}";
+    }
+
     internal static string? TryBuildFromMarkers(List<OcrRow> rows, string? titleSymbol, string? lastStatus)
     {
         var label = rows

@@ -11,6 +11,9 @@ export type FrameRead = {
   currentPrice: number | null;
   stopPrice: number | null;
   targetPrice: number | null;
+  /** Dollars at risk / to target exactly as the chart's bracket chips show them (positive numbers). */
+  riskUsd?: number | null;
+  rewardUsd?: number | null;
   openPnl: number | null;
   tradeRealizedPnl: number | null;
   balance: number | null;
@@ -91,6 +94,8 @@ export function mergeVisualWithSemantic(visual: FrameRead, semantic: FrameRead |
     currentPrice: visual.currentPrice ?? semantic.currentPrice,
     stopPrice: preferVisual ? visual.stopPrice ?? semantic.stopPrice : semantic.stopPrice ?? visual.stopPrice,
     targetPrice: preferVisual ? visual.targetPrice ?? semantic.targetPrice : semantic.targetPrice ?? visual.targetPrice,
+    riskUsd: semantic.riskUsd ?? visual.riskUsd ?? null,
+    rewardUsd: semantic.rewardUsd ?? visual.rewardUsd ?? null,
     openPnl: visual.openPnl ?? semantic.openPnl,
     confidence: Math.max(visual.confidence, semantic.confidence),
     evidence: [...visual.evidence, ...semantic.evidence].filter((item, index, all) => all.indexOf(item) === index).slice(0, 8),
@@ -156,6 +161,8 @@ export function inspectLocalOcrExecution(semanticText: string): SemanticExecutio
   const currentPrice = parseSemanticNumber(fields.CURRENT);
   const stopPrice = parseSemanticNumber(fields.STOP);
   const targetPrice = parseSemanticNumber(fields.TARGET);
+  const riskUsd = parseSemanticNumber(fields.RISK);
+  const rewardUsd = parseSemanticNumber(fields.REWARD);
   const symbol = normalizeTradingSymbol(fields.SYMBOL || null);
 
   const isOpen = fields.STATUS === "OPEN";
@@ -174,6 +181,8 @@ export function inspectLocalOcrExecution(semanticText: string): SemanticExecutio
       currentPrice,
       stopPrice,
       targetPrice,
+      riskUsd,
+      rewardUsd,
       openPnl: isOpen ? parseSemanticNumber(fields.PNL) : null,
       tradeRealizedPnl: null,
       balance: null,
@@ -362,6 +371,8 @@ export function fuseExecutionReads(
       currentPrice,
       stopPrice,
       targetPrice,
+      riskUsd: o.riskUsd ?? a.riskUsd ?? null,
+      rewardUsd: o.rewardUsd ?? a.rewardUsd ?? null,
       openPnl: a.openPnl ?? o.openPnl,
       tradeRealizedPnl: a.tradeRealizedPnl ?? o.tradeRealizedPnl,
       balance: a.balance ?? o.balance,
@@ -415,6 +426,8 @@ export function mergeSemanticWithPrevious(
     // Current price and P&L are live measurements, never carried forward.
     stopPrice: frame.stopPrice ?? previous.stopPrice,
     targetPrice: frame.targetPrice ?? previous.targetPrice,
+    riskUsd: frame.riskUsd ?? previous.riskUsd ?? null,
+    rewardUsd: frame.rewardUsd ?? previous.rewardUsd ?? null,
     evidence: [...frame.evidence, ...previous.evidence].filter((item, index, all) => all.indexOf(item) === index).slice(0, 8),
   };
 }
@@ -755,6 +768,8 @@ export function normalizeFrameRead(value: unknown): FrameRead {
     currentPrice: numberOrNull(v.currentPrice),
     stopPrice: numberOrNull(v.stopPrice),
     targetPrice: numberOrNull(v.targetPrice),
+    riskUsd: numberOrNull(v.riskUsd),
+    rewardUsd: numberOrNull(v.rewardUsd),
     openPnl: numberOrNull(v.openPnl),
     tradeRealizedPnl: numberOrNull(v.tradeRealizedPnl),
     balance: numberOrNull(v.balance),

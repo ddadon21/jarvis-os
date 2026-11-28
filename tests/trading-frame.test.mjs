@@ -110,3 +110,18 @@ test('live trailing stops are valid on either side of entry', () => {
     assert.equal(result.stopPrice, frame.stopPrice);
   }
 });
+
+test('local OCR risk and reward dollars from the chart chips reach the frame', () => {
+  const read = inspectLocalOcrExecution('JARVIS_OCR_EXECUTION|STATUS=PREPARING|SIDE=SHORT|QTY=1|TYPE=STOP|SYMBOL=NQ|ENTRY=26361.75|CURRENT=|STOP=26584|TARGET=25672.25|RISK=4335|REWARD=13900');
+  assert.equal(read?.frame.riskUsd, 4335);
+  assert.equal(read?.frame.rewardUsd, 13900);
+  const fused = fuseExecutionReads(read, inspectSemanticExecution('Sell 1 NQZ2026 @ 26,361.75 stop'));
+  assert.equal(fused?.frame.riskUsd, 4335, 'an accessibility read without chips must not erase chart risk');
+  assert.equal(normalizeFrameRead(read.frame).rewardUsd, 13900);
+});
+
+test('older Observer builds without RISK/REWARD still parse', () => {
+  const read = inspectLocalOcrExecution('JARVIS_OCR_EXECUTION|STATUS=PREPARING|SIDE=LONG|QTY=2|TYPE=LIMIT|SYMBOL=YM|ENTRY=50758|CURRENT=|STOP=50685|TARGET=50890');
+  assert.equal(read?.frame.entryPrice, 50758);
+  assert.equal(read?.frame.riskUsd, null);
+});
