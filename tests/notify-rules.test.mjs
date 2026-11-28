@@ -24,3 +24,10 @@ test('quiet hours wrap past midnight in New York time', () => {
 test('spoken text is safe inside the call script', () => {
   assert.equal(xmlEscape('Win <+$500> & done'), 'Win &lt;+$500&gt; &amp; done');
 });
+
+test('quiet hours midnight to 6 AM', () => {
+  const at = (iso) => new Date(iso);
+  assert.equal(inQuietHours(at('2026-11-28T06:00:00Z'), '0-6', 'America/New_York'), true);   // 1 AM ET
+  assert.equal(inQuietHours(at('2026-11-28T11:30:00Z'), '0-6', 'America/New_York'), false);  // 6:30 AM ET
+  assert.equal(inQuietHours(at('2026-11-28T04:30:00Z'), '0-6', 'America/New_York'), false);  // 11:30 PM ET
+});

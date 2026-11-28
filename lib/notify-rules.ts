@@ -53,8 +53,8 @@ export function routeFor(event: NotifyEvent): NotifyChannel[] {
   return list.filter((item): item is NotifyChannel => ["push", "email", "sms", "call"].includes(item));
 }
 
-/** Quiet hours for calls (local clock, e.g. "22-7"): calls become pushes during them. */
-export function inQuietHours(now = new Date(), spec = env("JARVIS_CALL_QUIET_HOURS") ?? "22-7", timeZone = env("JARVIS_TIME_ZONE") ?? "America/New_York") {
+/** Quiet hours for calls (local clock, default "0-6" = midnight to 6 AM): calls become pushes during them. */
+export function inQuietHours(now = new Date(), spec = env("JARVIS_CALL_QUIET_HOURS") ?? "0-6", timeZone = env("JARVIS_TIME_ZONE") ?? "America/New_York") {
   const match = /^(\d{1,2})-(\d{1,2})$/.exec(spec);
   if (!match) return false;
   const start = Number(match[1]);
