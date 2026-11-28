@@ -503,11 +503,10 @@ def main() -> int:
     print_health(health)
 
     if not args.no_browser and health is not None:
-        webbrowser.open("http://localhost:3000/work")
-        webbrowser.open("http://localhost:3000/workforce")
+        webbrowser.open("http://localhost:3000/home")
 
     print("\nStarted.")
-    print("  JARVIS Core: http://localhost:3000/work")
+    print("  Home:        http://localhost:3000/home")
     print("  Workforce:   http://localhost:3000/workforce")
     print("\nKeep the JARVIS APP terminal open. Local 24/7 only runs while the PC")
     print("is awake and the local server is running. Workflow inspector shows")
