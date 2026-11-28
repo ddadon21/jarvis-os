@@ -101,10 +101,21 @@ internal static class InstrumentCatalog
 /// </summary>
 internal sealed class ExecutionParser
 {
-    /// <summary>Clean scans with no order before a draft/working order counts as cancelled.</summary>
-    public const int ClearScansAfterOrder = 2;
-    /// <summary>A live position needs more negative evidence before it is reported flat (a false exit is worse than a slow one).</summary>
-    public const int ClearScansAfterPosition = 4;
+    /// <summary>
+    /// Clean scans with no order before a draft/working order counts as cancelled
+    /// (about 4 s). Real Windows OCR sometimes misses the faint order labels for a
+    /// few scans, and a vanishing order is worse than a cancel shown a little late.
+    /// </summary>
+    public const int ClearScansAfterOrder = 6;
+    /// <summary>A live position needs at least as much negative evidence (a false exit is worse than a slow one).</summary>
+    public const int ClearScansAfterPosition = 6;
+    /// <summary>How long a field read earlier for the same order is kept while later scans miss it.</summary>
+    public static readonly TimeSpan StickyFieldFor = TimeSpan.FromSeconds(15);
+    /// <summary>Above this a "quantity" is a misread price, not a contract or lot count.</summary>
+    public const double MaxPlausibleQuantity = 1000;
+
+    private static readonly string[] StickyKeys = { "SYMBOL", "SIDE", "QTY", "TYPE", "ENTRY", "STOP", "TARGET" };
+    private readonly Dictionary<string, (string Value, DateTime At)> _sticky = new();
 
     private int _missingScans;
     private string? _lastActiveStatus;
@@ -131,7 +142,7 @@ internal sealed class ExecutionParser
             _missingScans = 0;
             _missingSince = null;
             _lastActiveStatus = Field(canonical, "STATUS");
-            return canonical;
+            return Stabilize(canonical, scanAt);
         }
 
         // Negative evidence needs a healthy chart surface: enough text and a
@@ -164,6 +175,7 @@ internal sealed class ExecutionParser
         // cancel/exit to the first scan without the order.
         _missingScans = needed;
         _lastActiveStatus = null;
+        _sticky.Clear();
         return "JARVIS_OCR_EXECUTION|STATUS=FLAT|SINCE=" + _missingSince.Value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
     }
 
@@ -176,6 +188,53 @@ internal sealed class ExecutionParser
         rows.Any(row =>
             Regex.IsMatch(row.Text, @"(^|\s)\d+(?:\.\d+)?\s+(Limit|Stop)\b", RegexOptions.IgnoreCase) ||
             Regex.IsMatch(row.Text, @"\d+\s*[|/]\s*[+\-−]\s*\$?\d[\d,]*(?:\.\d+)?"));
+
+    /// <summary>
+    /// Makes one order's reading steady across scans: an impossible quantity is
+    /// dropped (blank beats wrong), and a field read earlier for the same order is
+    /// kept while later scans miss it, for up to <see cref="StickyFieldFor"/>.
+    /// A different symbol or side means a different order and starts fresh.
+    /// </summary>
+    internal string Stabilize(string canonical, DateTime scanAt)
+    {
+        var parts = canonical.Split('|').ToList();
+        int Index(string key) => parts.FindIndex(part => part.StartsWith(key + "=", StringComparison.Ordinal));
+        string Get(string key) { var i = Index(key); return i < 0 ? "" : parts[i][(key.Length + 1)..]; }
+        void Put(string key, string value)
+        {
+            var i = Index(key);
+            if (i < 0) parts.Add($"{key}={value}"); else parts[i] = $"{key}={value}";
+        }
+
+        var qty = ParseNumber(Get("QTY"));
+        var entry = ParseNumber(Get("ENTRY"));
+        if (qty is not null && (qty > MaxPlausibleQuantity || qty <= 0 || (entry is not null && Math.Abs(qty.Value - entry.Value) < 0.000001)))
+            Put("QTY", "");
+
+        bool Conflicts(string key)
+        {
+            var now = Get(key);
+            return now.Length > 0 && _sticky.TryGetValue(key, out var before) && before.Value != now;
+        }
+        if (Conflicts("SYMBOL") || Conflicts("SIDE")) _sticky.Clear();
+
+        var status = Get("STATUS");
+        foreach (var key in StickyKeys)
+        {
+            // After a fill TradingView drops the order type; do not carry it into the position.
+            if (key == "TYPE" && status == "OPEN") continue;
+            var value = Get(key);
+            if (value.Length > 0)
+            {
+                _sticky[key] = (value, scanAt);
+            }
+            else if (_sticky.TryGetValue(key, out var kept) && scanAt - kept.At <= StickyFieldFor)
+            {
+                Put(key, kept.Value);
+            }
+        }
+        return string.Join("|", parts);
+    }
 
     internal static string? Field(string canonical, string key)
     {

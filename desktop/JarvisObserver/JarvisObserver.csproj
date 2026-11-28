@@ -10,7 +10,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishReadyToRun>true</PublishReadyToRun>
     <AssemblyName>JarvisObserver</AssemblyName>
-    <Version>1.1.5</Version>
+    <Version>1.1.6</Version>
     <!-- Physical-pixel coordinates on every monitor. Without this, Windows display
          scaling (e.g. 125%) made GetWindowRect report a scaled-down window while
          PrintWindow drew at full size, so captures lost the price axis and the

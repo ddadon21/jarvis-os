@@ -78,6 +78,28 @@ internal static class ReaderTests
             Check("chart without the order clears", afterCancel.Any(c => c?.Contains("STATUS=FLAT") == true), string.Join(" | ", afterCancel));
         }
 
+        // ---- Steady readings: kept fields, impossible quantities, new order starts fresh ----
+        {
+            var p = new ExecutionParser();
+            var t = new DateTime(2026, 11, 27, 23, 55, 0, DateTimeKind.Utc);
+            const string full = "JARVIS_OCR_EXECUTION|STATUS=PREPARING|SIDE=SHORT|QTY=1|TYPE=STOP|SYMBOL=NQ|ENTRY=26367.25|CURRENT=|STOP=26584|TARGET=25672.25";
+            const string partial = "JARVIS_OCR_EXECUTION|STATUS=PREPARING|SIDE=SHORT|QTY=26367.25|TYPE=STOP|SYMBOL=NQ|ENTRY=26367.25|CURRENT=|STOP=|TARGET=";
+            p.Stabilize(full, t);
+            var kept = Fields(p.Stabilize(partial, t.AddSeconds(3)));
+            Check("stop and target kept while a scan misses them", kept.GetValueOrDefault("STOP") == "26584" && kept.GetValueOrDefault("TARGET") == "25672.25", Dump(kept));
+            Check("quantity equal to the entry price is rejected, last good quantity kept", kept.GetValueOrDefault("QTY") == "1", Dump(kept));
+            var stale = Fields(p.Stabilize(partial, t.AddSeconds(3 + 20)));
+            Check("kept fields expire", stale.GetValueOrDefault("STOP") == "", Dump(stale));
+            var fresh = new ExecutionParser();
+            var alone = Fields(fresh.Stabilize(partial, t));
+            Check("impossible quantity becomes blank, never a price", alone.GetValueOrDefault("QTY") == "", Dump(alone));
+            Check("huge quantity rejected", Fields(fresh.Stabilize(full.Replace("QTY=1", "QTY=50731"), t)).GetValueOrDefault("QTY") == "");
+            var other = new ExecutionParser();
+            other.Stabilize(full, t);
+            var newOrder = Fields(other.Stabilize(partial.Replace("SIDE=SHORT", "SIDE=LONG"), t.AddSeconds(1)));
+            Check("a different side is a new order: nothing carried", newOrder.GetValueOrDefault("STOP") == "", Dump(newOrder));
+        }
+
         // ---- Mandatory instruments: draft, dragged draft, pending, long fill, short fill, cancel ----
         foreach (var i in Mandatory)
         {
@@ -168,7 +190,7 @@ internal static class ReaderTests
                     o.GetValueOrDefault("TARGET") == F(target) && o.GetValueOrDefault("PNL") == "620", Dump(o));
             }
 
-            // 6. Cancel: two clean scans clear a working order to FLAT, back-dated to the first.
+            // 6. Cancel: ClearScansAfterOrder clean scans clear a working order to FLAT, back-dated to the first.
             {
                 var parser = new ExecutionParser();
                 var t = new DateTime(2026, 10, 6, 14, 0, 0, DateTimeKind.Utc);
@@ -177,10 +199,11 @@ internal static class ReaderTests
                 pending.Add(new(P(i.Price - 5), 1750, 500, 70, 14));
                 pending.Add(new($"Buy 1 {i.Root}Z2026 @ {P(i.Price - 5)} limit", 60, 900, 320, 14));
                 var first = parser.Canonical(pending, t);
-                var clean1 = parser.Canonical(Chart(i), t.AddMilliseconds(700));
-                var clean2 = parser.Canonical(Chart(i), t.AddMilliseconds(1400));
-                Check($"cancel {i.Root}", first?.Contains("STATUS=PENDING") == true && clean1 is null && clean2?.Contains("STATUS=FLAT") == true, $"{first} | {clean1} | {clean2}");
-                var flat = ExecutionRead.Parse(clean2, t.AddMilliseconds(1400));
+                var n = ExecutionParser.ClearScansAfterOrder;
+                var cleans = Enumerable.Range(1, n).Select(k => parser.Canonical(Chart(i), t.AddMilliseconds(700 * k))).ToList();
+                Check($"cancel {i.Root}", first?.Contains("STATUS=PENDING") == true && cleans.Take(n - 1).All(c => c is null) && cleans[n - 1]?.Contains("STATUS=FLAT") == true,
+                    $"{first} | {string.Join(" | ", cleans)}");
+                var flat = ExecutionRead.Parse(cleans[n - 1], t.AddMilliseconds(700 * n));
                 Check($"cancel back-dated {i.Root}", flat?.At == t.AddMilliseconds(700), flat?.At.ToString("o"));
             }
         }
@@ -253,9 +276,11 @@ internal static class ReaderTests
             open.Add(new("-1 +620.00 USD x", 1280, 460, 175, 14));
             open.Add(new(P(i.Price), 1510, 460, 78, 14));
             var s0 = parser.Canonical(open, t);
-            var after = Enumerable.Range(1, 4).Select(k => parser.Canonical(Chart(i), t.AddMilliseconds(700 * k))).ToList();
-            Check("position not cleared by three clean scans", s0?.Contains("STATUS=OPEN") == true && after.Take(3).All(x => x is null), string.Join(" | ", after));
-            Check("position cleared after four clean scans", after[3]?.Contains("STATUS=FLAT") == true);
+            var n = ExecutionParser.ClearScansAfterPosition;
+            var after = Enumerable.Range(1, n).Select(k => parser.Canonical(Chart(i), t.AddMilliseconds(700 * k))).ToList();
+            Check("position not cleared before enough clean scans", s0?.Contains("STATUS=OPEN") == true && after.Take(n - 1).All(x => x is null), string.Join(" | ", after));
+            Check("position cleared after enough clean scans", after[n - 1]?.Contains("STATUS=FLAT") == true);
+            Check("position needs at least as much evidence as an order", ExecutionParser.ClearScansAfterPosition >= ExecutionParser.ClearScansAfterOrder);
             Check("unhealthy surface is not negative evidence", new ExecutionParser().Canonical(new List<OcrRow> { new("menu", 0, 0, 10, 10) }, t) is null);
         }
 

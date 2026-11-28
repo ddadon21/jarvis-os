@@ -1,3 +1,18 @@
+# JARVIS Local Agent 1.1.6
+
+## Steady readings (1.1.6)
+- **Fields stick.** A stop, target, entry, quantity, side or symbol read for an order is kept
+  while later scans miss it (up to 15 s), so values no longer blink out. A different symbol or
+  side is treated as a new order.
+- **No impossible quantities.** A quantity equal to the entry price, zero, or above 1000 is
+  shown blank instead of wrong.
+- **Orders clear after about 4 s with no order on the chart** (6 clean scans, was 2). Positions
+  need the same evidence.
+- **Reading history.** Every time the reading changes (including the first "no order" after an
+  active one) a copy goes to `diagnostics\ocr-history\` (newest 30 kept, local only).
+
+---
+
 # JARVIS Local Agent 1.1.5
 
 ## Orders stay until they are really gone (1.1.5)

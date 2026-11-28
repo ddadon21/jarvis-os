@@ -26,7 +26,7 @@ internal static class Program
 
 internal static class ObserverInfo
 {
-    public const string Version = "1.1.5";
+    public const string Version = "1.1.6";
 }
 
 internal sealed class ObserverContext : ApplicationContext
@@ -387,22 +387,31 @@ internal sealed class ObserverContext : ApplicationContext
     }
 
     private DateTime _lastOcrSnapshotUtc = DateTime.MinValue;
+    private string? _lastSnapshotLine;
+    private bool _lastSnapshotActive;
+    private const int OcrHistoryKeep = 30;
 
     /// <summary>
-    /// While an order or position is visible, keep what the text reader saw
-    /// (diagnostics\ocr-snapshot-&lt;STATUS&gt;.json, overwritten, at most every 3 s).
-    /// Local only. Used to fix the reader against real screens instead of guesses.
+    /// Local-only record of what the text reader saw, used to fix the reader against
+    /// real screens. While an order or position is visible: diagnostics\ocr-snapshot-&lt;STATUS&gt;.json
+    /// (overwritten, at most every 3 s). Every time the reading changes, including the
+    /// first "no order" after an active one: diagnostics\ocr-history\ (newest 30 kept).
     /// </summary>
     private void SaveOcrSnapshot(string ocr, DateTime readAt, string? titleSymbol, int frameWidth, int frameHeight)
     {
-        var status = Regex.Match(ocr, @"JARVIS_OCR_EXECUTION\|STATUS=(PREPARING|PENDING|OPEN)\b");
-        if (!status.Success || readAt - _lastOcrSnapshotUtc < TimeSpan.FromSeconds(3)) return;
-        _lastOcrSnapshotUtc = readAt;
+        var line = ocr.Split('\n', 2)[0].Trim();
+        var status = Regex.Match(line, @"JARVIS_OCR_EXECUTION\|STATUS=(PREPARING|PENDING|OPEN|FLAT)\b");
+        if (!status.Success) return;
+        var active = status.Groups[1].Value != "FLAT";
+        var changed = line != _lastSnapshotLine && (active || _lastSnapshotActive);
+        var periodic = active && readAt - _lastOcrSnapshotUtc >= TimeSpan.FromSeconds(3);
+        _lastSnapshotLine = line;
+        _lastSnapshotActive = active;
+        if (!changed && !periodic) return;
+
         try
         {
-            var dir = Path.Combine(_root, "diagnostics");
-            Directory.CreateDirectory(dir);
-            File.WriteAllText(Path.Combine(dir, $"ocr-snapshot-{status.Groups[1].Value}.json"), JsonSerializer.Serialize(new
+            var json = JsonSerializer.Serialize(new
             {
                 observerVersion = ObserverInfo.Version,
                 at = readAt,
@@ -411,7 +420,22 @@ internal sealed class ObserverContext : ApplicationContext
                 result = ocr,
                 scopedRows = _executionOcr.LastScopedRows,
                 allRows = _executionOcr.LastRows,
-            }, new JsonSerializerOptions { WriteIndented = true }));
+            }, new JsonSerializerOptions { WriteIndented = true });
+            var dir = Path.Combine(_root, "diagnostics");
+            Directory.CreateDirectory(dir);
+            if (periodic)
+            {
+                _lastOcrSnapshotUtc = readAt;
+                File.WriteAllText(Path.Combine(dir, $"ocr-snapshot-{status.Groups[1].Value}.json"), json);
+            }
+            if (changed)
+            {
+                var history = Path.Combine(dir, "ocr-history");
+                Directory.CreateDirectory(history);
+                File.WriteAllText(Path.Combine(history, $"{readAt.ToLocalTime():yyyyMMdd-HHmmss-fff}-{status.Groups[1].Value}.json"), json);
+                foreach (var old in Directory.GetFiles(history, "*.json").OrderByDescending(f => f).Skip(OcrHistoryKeep))
+                    File.Delete(old);
+            }
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
