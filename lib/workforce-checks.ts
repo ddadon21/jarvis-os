@@ -6,12 +6,22 @@ import { getLocalAgentPresence } from "./trading-device-link";
  * Machine checks the IT agents run every cycle. Evidence lines start with
  * "check:" so QA can tell a measured result from an agent's claim.
  */
-export type CheckResult = { ok: boolean; degraded: boolean; summary: string; findings: string[]; evidence: string[] };
+export type CheckResult = {
+  ok: boolean;
+  degraded: boolean;
+  summary: string;
+  /** Everything the check found, setup gaps and real breakage together. */
+  findings: string[];
+  /** Only real breakage (something that worked and failed). Missing setup is never an incident. */
+  incidents: string[];
+  evidence: string[];
+};
 
 const REQUIRED_TABLES = ["trading_trades", "trading_trade_events", "trading_bars", "jarvis_device_commands", "jarvis_runtime_events", "trading_model_versions"];
 
 export async function infrastructureCheck(): Promise<CheckResult> {
   const findings: string[] = [];
+  const incidents: string[] = [];
   const evidence: string[] = [];
   // Runtime cache round trip.
   try {
@@ -20,10 +30,14 @@ export async function infrastructureCheck(): Promise<CheckResult> {
     await getCache().set(key, value, { ttl: 120 });
     const read = await getCache().get(key);
     evidence.push(`check:runtime-cache=${read === value ? "ok" : "mismatch"}`);
-    if (read !== value) findings.push("Runtime cache round trip did not return the written value.");
+    if (read !== value) {
+      findings.push("Runtime cache round trip did not return the written value.");
+      incidents.push("Runtime cache round trip did not return the written value.");
+    }
   } catch {
     evidence.push("check:runtime-cache=unavailable");
     findings.push("Runtime cache is unavailable in this environment.");
+    incidents.push("Runtime cache is unavailable: Jarvis cannot share state between its parts.");
   }
   if (!durableConfigured()) {
     findings.push("Durable storage is not configured (SUPABASE_SECRET_KEY / SUPABASE_SERVICE_ROLE_KEY missing): trades and learning data are not saved permanently.");
@@ -35,9 +49,18 @@ export async function infrastructureCheck(): Promise<CheckResult> {
       evidence.push("check:durable=no-workspace");
     } else {
       const missing: string[] = [];
+      let unreachable = false;
       for (const table of REQUIRED_TABLES) {
         const { error } = await ctx.db.from(table).select("*", { head: true, count: "exact" }).eq("workspace_id", ctx.workspaceId).limit(1);
-        if (error) missing.push(table);
+        if (error) {
+          if (/fetch|network|timeout|ECONN|ENOTFOUND|5\d\d/i.test(`${error.message ?? ""} ${(error as { code?: string }).code ?? ""}`)) unreachable = true;
+          else missing.push(table);
+        }
+      }
+      if (unreachable) {
+        findings.push("Supabase did not answer: saved trades and memory can't be read or written right now.");
+        incidents.push("Supabase did not answer: saved trades and memory can't be read or written right now.");
+        evidence.push("check:durable=unreachable");
       }
       evidence.push(`check:durable-tables=${REQUIRED_TABLES.length - missing.length}/${REQUIRED_TABLES.length}`);
       if (missing.length) findings.push(`Durable tables missing (apply supabase/migrations): ${missing.join(", ")}.`);
@@ -49,6 +72,7 @@ export async function infrastructureCheck(): Promise<CheckResult> {
     degraded,
     summary: degraded ? "Infrastructure check found: " + findings.join(" ") : "Infrastructure check passed: runtime cache round trip and all durable tables reachable.",
     findings,
+    incidents,
     evidence,
   };
 }
@@ -56,6 +80,7 @@ export async function infrastructureCheck(): Promise<CheckResult> {
 export function securityCheck(): CheckResult {
   const production = process.env.VERCEL_ENV === "production";
   const findings: string[] = [];
+  const incidents: string[] = [];
   const evidence: string[] = [];
   const has = (name: string, min = 1) => typeof process.env[name] === "string" && (process.env[name] as string).length >= min;
   const record = (name: string, ok: boolean, why: string, required: boolean) => {
@@ -72,12 +97,14 @@ export function securityCheck(): CheckResult {
     degraded,
     summary: degraded ? "Security check found: " + findings.join(" ") : "Security check passed: configured authentication boundaries and durable storage credentials are healthy.",
     findings,
+    incidents,
     evidence,
   };
 }
 
 export async function integrationsCheck(): Promise<CheckResult> {
   const findings: string[] = [];
+  const incidents: string[] = [];
   const evidence: string[] = [];
   const presence = await getLocalAgentPresence().catch(() => null);
   evidence.push(`check:local-agent=${presence?.online ? "online" : "offline"}`, `check:local-agent-version=${presence?.observerVersion ?? "none"}`);
@@ -105,6 +132,7 @@ export async function integrationsCheck(): Promise<CheckResult> {
     degraded,
     summary: degraded ? "Integration check found: " + findings.join(" ") : "Integration check passed: Local Agent online and market data arriving.",
     findings,
+    incidents,
     evidence,
   };
 }

@@ -551,3 +551,18 @@
 @media (max-width: 360px) {
   .roster { grid-template-columns: 1fr }
 }
+
+/* NEEDS SETUP: something was never configured. Calm blue, never the red incident look. */
+.dotSetup { background: #5aa9ff; box-shadow: 0 0 8px rgba(90, 169, 255, .55) }
+.rosterRow.tone_setup > b { color: #5aa9ff }
+.corridor_setup .corridorLine { stroke: rgba(90, 169, 255, .45) }
+.tone_setup .roomFloor { stroke: rgba(90, 169, 255, .75) }
+.tone_setup .roomBracket, .tone_setup .agentToken { stroke: #5aa9ff }
+.tone_setup .roomState { fill: #5aa9ff }
+.deskFrame.tone_setup .deskStatus { color: #5aa9ff }
+.op_setup .opEarLight { fill: #5aa9ff }
+.incidentLabel { color: #ff5a5a !important }
+.setupLabel { color: #5aa9ff !important }
+.issueList { margin: 2px 0 10px; padding-left: 16px; font-size: 11px; line-height: 1.45 }
+.issueList li { margin: 2px 0 }
+.incidentList li { color: #ffb3b3 }

@@ -10,6 +10,8 @@ export type WorkforceAgent = {
   lastRanAt: string | null;
   lastResult: string;
   currentWork: string;
+  incidents?: string[];
+  setupNeeded?: string[];
 };
 
 export type WorkforceTask = {

@@ -67,6 +67,10 @@ export type AgentState = {
   lastRanAt: string | null;
   lastResult: string;
   currentWork: string;
+  /** Supervisor only: real breakage found this cycle. */
+  incidents?: string[];
+  /** Supervisor only: things never configured (not failures). */
+  setupNeeded?: string[];
 };
 
 export type AgentTaskStatus =

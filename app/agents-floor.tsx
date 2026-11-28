@@ -237,10 +237,11 @@ function buildEquipment(id: string, area: { x: number; y: number; w: number; h: 
 /* Status helpers                                                      */
 /* ------------------------------------------------------------------ */
 
-type Tone = "working" | "online" | "standby" | "blocked" | "error";
+type Tone = "working" | "online" | "standby" | "blocked" | "setup" | "error";
 
 function toneFor(agent: WorkforceAgent, floorActive: boolean): Tone {
   if (agent.status === "ERROR") return "error";
+  if (agent.status !== "RUNNING" && agent.setupNeeded?.length) return "setup";
   if (agent.status === "BLOCKED") return floorActive ? "blocked" : "standby";
   if (!floorActive) return "standby";
   if (agent.status === "RUNNING") return "working";
@@ -252,6 +253,7 @@ function toneLabel(tone: Tone) {
   if (tone === "online") return "ON DUTY";
   if (tone === "blocked") return "BLOCKED";
   if (tone === "error") return "INCIDENT";
+  if (tone === "setup") return "NEEDS SETUP";
   return "OFF DUTY";
 }
 
@@ -357,6 +359,7 @@ export default function AgentsFloor({ agents, tasks, events, floorActive, select
       working: tones.filter((tone) => tone === "working" || tone === "online").length,
       blocked: tones.filter((tone) => tone === "blocked").length,
       incidents: tones.filter((tone) => tone === "error").length,
+      setup: tones.filter((tone) => tone === "setup").length,
     };
   }, [agents, floorActive]);
 
@@ -374,6 +377,7 @@ export default function AgentsFloor({ agents, tasks, events, floorActive, select
           <LifetimeEarnedStat feed={earned} />
           <span><i className={styles.dotOnline} /> {counts.working} ON DUTY</span>
           <span><i className={styles.dotBlocked} /> {counts.blocked} BLOCKED</span>
+          <span><i className={styles.dotSetup} /> {counts.setup} NEEDS SETUP</span>
           <span><i className={styles.dotError} /> {counts.incidents} INCIDENT</span>
           <span className={liveObserver ? styles.observerLive : styles.observerOff}>
             <Radio size={10} /> OBSERVER {liveObserver ? "LIVE" : "OFFLINE"}
@@ -858,6 +862,22 @@ function AgentMainScreen({ agent, tasks, profile }: { agent: WorkforceAgent; tas
         <span>{profile.station.toUpperCase()} // PRIMARY</span>
         <b>{timeAgo(agent.lastRanAt)}</b>
       </div>
+      {agent.incidents?.length ? (
+        <>
+          <label className={styles.screenLabel + " " + styles.incidentLabel}>INCIDENT · WHAT BROKE</label>
+          <ul className={styles.issueList + " " + styles.incidentList}>
+            {agent.incidents.slice(0, 5).map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </>
+      ) : null}
+      {agent.setupNeeded?.length ? (
+        <>
+          <label className={styles.screenLabel + " " + styles.setupLabel}>NEEDS SETUP · NOT A FAILURE</label>
+          <ul className={styles.issueList}>
+            {agent.setupNeeded.slice(0, 5).map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        </>
+      ) : null}
       <label className={styles.screenLabel}>CURRENT OUTCOME</label>
       <p className={styles.screenLead}>{agent.currentWork || profile.specialty}</p>
       <label className={styles.screenLabel}>LAST REPORTED RESULT</label>

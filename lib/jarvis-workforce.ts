@@ -6,6 +6,7 @@ import { getJarvisIntegrationRegistry } from "./jarvis-integration-registry";
 import { JARVIS_BALANCED_GOVERNANCE, JARVIS_OPERATING_DOCTRINE } from "./jarvis-core-policy";
 import { infrastructureCheck, integrationsCheck, securityCheck } from "./workforce-checks";
 import { runAgentTask } from "./workforce-agents";
+import { setupItems, supervisorIncidents } from "./incident-rules";
 import { runLeadIntake } from "./lead-intake";
 import { notifySoon } from "./notify";
 import { checkAnnieReplies } from "./annie-watch";
@@ -356,12 +357,11 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
   // Supervisor's measured system checks; evidence lines prefixed "check:" are machine-verified.
   const integrationRegistry = await getJarvisIntegrationRegistry();
   const [infra, security, integrations] = await Promise.all([
-    infrastructureCheck().catch((error) => ({ ok: false, degraded: true, summary: "Infrastructure check crashed: " + (error instanceof Error ? error.message : "unknown"), findings: [], evidence: ["check:infra=crashed"] })),
+    infrastructureCheck().catch((error) => ({ ok: false, degraded: true, summary: "Infrastructure check crashed: " + (error instanceof Error ? error.message : "unknown"), findings: [], incidents: ["Infrastructure check crashed: " + (error instanceof Error ? error.message : "unknown")], evidence: ["check:infra=crashed"] })),
     Promise.resolve(securityCheck()),
-    integrationsCheck().catch((error) => ({ ok: false, degraded: true, summary: "Integration check crashed: " + (error instanceof Error ? error.message : "unknown"), findings: [], evidence: ["check:integrations=crashed"] })),
+    integrationsCheck().catch((error) => ({ ok: false, degraded: true, summary: "Integration check crashed: " + (error instanceof Error ? error.message : "unknown"), findings: [], incidents: ["Integration check crashed: " + (error instanceof Error ? error.message : "unknown")], evidence: ["check:integrations=crashed"] })),
   ]);
   const systemChecks = [infra, security, integrations];
-  const systemDegraded = systemChecks.filter((check) => check.degraded);
 
   const executed = await executeQueuedTasks(tasks, agents, now);
   tasks = executed.tasks;
@@ -374,18 +374,32 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
     tasks,
     previous.objectives.find((objective) => objective.status === "ACTIVE") ?? null,
   );
-  const systemSummary = systemDegraded.length
-    ? `System checks degraded: ${systemDegraded.map((check) => check.summary).join(" ")}`
-    : "System checks passed (infrastructure, security, integrations).";
-  const supervisorErrored = qa.hasErrors || systemDegraded.length > 0;
+  // INCIDENT = something broke (an agent errored, a check crashed, storage stopped answering).
+  // NEEDS SETUP = something was never configured. Only incidents turn the Supervisor red.
+  const governanceIncident = /governance violation/.test(qa.summary) ? [{ incidents: [`Protected work crossed its allowed boundary: ${qa.blockedReason ?? "see QA"}`] }] : [];
+  const incidents = supervisorIncidents(agents, [...systemChecks, ...governanceIncident]);
+  const setupNeeded = setupItems(systemChecks);
+  const systemSummary = incidents.length
+    ? `INCIDENT: ${incidents.join(" ")}`
+    : setupNeeded.length
+      ? `No incidents. Needs setup: ${setupNeeded.join(" ")}`
+      : "System checks passed (infrastructure, security, integrations).";
+  const supervisorErrored = incidents.length > 0;
   const supervisorSummary = `${qa.summary} ${systemSummary}`;
+  if (supervisorErrored) {
+    notifySoon({
+      event: "agent.failed",
+      title: "Supervisor INCIDENT",
+      message: incidents.join("\n").slice(0, 600),
+      priority: "high",
+      dedupeKey: `supervisor.incident:${incidents.join("|").slice(0, 200)}`,
+    });
+  }
   tasks = updateTask(tasks, supervisorTaskResult.task.id, {
     status: supervisorErrored ? "FAILED" : "DONE",
     result: supervisorSummary,
-    evidence: [...qa.evidence, ...systemChecks.flatMap((check) => check.evidence)],
-    blockedReason: supervisorErrored
-      ? [qa.hasErrors ? "At least one agent reported an error." : null, ...systemDegraded.flatMap((check) => check.findings.length ? check.findings : [check.summary])].filter(Boolean).join(" ")
-      : null,
+    evidence: [...qa.evidence, ...systemChecks.flatMap((check) => check.evidence), `incidents=${incidents.length}`, `needs-setup=${setupNeeded.length}`],
+    blockedReason: supervisorErrored ? incidents.join(" ") : null,
   });
   tasks = await verifyMeasuredClaims(applyTruthVerification(tasks, new Date().toISOString()), new Date().toISOString());
 
@@ -410,7 +424,9 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
     status: supervisorErrored ? "ERROR" : "DONE",
     lastRanAt: now,
     lastResult: supervisorSummary.slice(0, 600),
-    currentWork: operatingSystem.chiefOfStaff.highestLeverage,
+    currentWork: supervisorErrored ? `Fix: ${incidents[0]}` : operatingSystem.chiefOfStaff.highestLeverage,
+    incidents,
+    setupNeeded,
   });
   const hasErrors = agents.some((agent) => agent.status === "ERROR");
   const hasBlockers = agents.some((agent) => agent.status === "BLOCKED");
