@@ -83,11 +83,15 @@ export async function notify(input: NotifyInput, now = new Date()): Promise<Noti
 
   const wanted = input.channels ?? routeFor(input.event);
   const quiet = inQuietHours(now);
-  const channels = [...new Set(wanted.map((channel) => (channel === "call" && quiet ? "push" : channel)))] as NotifyChannel[];
+  // Calls become pushes in quiet hours; any channel that isn't set up yet (e.g. no Twilio) falls back to push.
+  const ready = notifyConfig();
+  const channels = [...new Set(wanted.map((channel) => ((channel === "call" && quiet) || !ready[channel] ? "push" : channel)))] as NotifyChannel[];
+  const fellBack = wanted.filter((channel) => channel !== "push" && !ready[channel] && !(channel === "call" && quiet));
   const senders: Record<NotifyChannel, (input: NotifyInput) => Promise<ChannelOutcome>> = { push: sendPush, email: sendEmail, sms: sendSms, call: sendCall };
   const outcomes = await Promise.all(channels.map((channel) =>
     senders[channel](input).catch((error): ChannelOutcome => ({ channel, ok: false, detail: error instanceof Error ? error.message.slice(0, 200) : "failed" }))));
   if (quiet && wanted.includes("call")) outcomes.push({ channel: "call", ok: true, detail: "quiet hours: sent as push instead" });
+  for (const channel of fellBack) outcomes.push({ channel, ok: true, detail: "not set up yet: sent as push instead" });
 
   const record: NotificationRecord = { id: crypto.randomUUID(), key, at, event: input.event, title: input.title, message: input.message.slice(0, 600), outcomes };
   await setNotificationLog([record, ...log].slice(0, LOG_KEEP));
