@@ -1,7 +1,7 @@
 import { generateText, stepCountIs, tool, type ToolSet } from "ai";
 import { anthropic } from "@ai-sdk/anthropic";
 import { z } from "zod";
-import { agentModel } from "./jarvis-models";
+import { agentModels } from "./jarvis-models";
 import { AGENT_IDS, getRecentEvents, type AgentId, type AgentState, type AgentTask } from "./jarvis-runtime";
 import { getTradingState } from "./trading-runtime";
 import { listStoredTrades } from "./trading-store";
@@ -194,12 +194,10 @@ function buildTools(agent: AgentState, task: AgentTask, state: { evidence: strin
 }
 
 export async function runAgentTask(agent: AgentState, task: AgentTask, context: string): Promise<AgentRunResult> {
-  const choice = agentModel();
-  if (!choice) {
+  const chain = agentModels();
+  if (!chain.length) {
     return { ok: false, result: "No model provider is configured (ANTHROPIC_API_KEY or OPENAI_API_KEY).", evidence: [], followups: [], toolCalls: 0, model: null };
   }
-  const state = { evidence: [] as string[], followups: [] as AgentRunResult["followups"] };
-  const tools = buildTools(agent, task, state);
   const system = [
     ROLE[agent.id] ?? `You are the ${agent.id} agent inside JARVIS.`,
     "Work only from tool results. If the data does not support a conclusion, say so plainly.",
@@ -207,31 +205,45 @@ export async function runAgentTask(agent: AgentState, task: AgentTask, context: 
     "Hard limits: no live trades, no money movement, no external messages, no secrets.",
     `Permission ceiling: ${agent.permissionCeiling}. Task definition of done: ${task.definitionOfDone ?? "n/a"}`,
   ].join("\n");
-  try {
-    const result = await generateText({
-      model: choice.model,
-      system,
-      prompt: `TASK: ${task.title}\nPRIORITY: ${task.priority}\nCONTEXT:\n${context}`,
-      tools,
-      stopWhen: stepCountIs(8),
-      maxOutputTokens: 1500,
-      maxRetries: 1,
-      abortSignal: AbortSignal.timeout(90_000),
-    });
-    const calls = result.steps.flatMap((step) => step.toolCalls.map((call) => call.toolName));
-    const evidence = [
-      ...calls.map((name) => `tool:${name}`),
-      ...state.evidence,
-    ].slice(0, 40);
-    return {
-      ok: Boolean(result.text.trim()),
-      result: result.text.trim().slice(0, 2000) || "Agent finished without a written result.",
-      evidence,
-      followups: state.followups,
-      toolCalls: calls.length,
-      model: choice.id,
-    };
-  } catch (error) {
-    return { ok: false, result: "Agent run failed: " + (error instanceof Error ? error.message : "unknown error"), evidence: [], followups: [], toolCalls: 0, model: choice.id };
+  const failures: string[] = [];
+  for (const [index, choice] of chain.entries()) {
+    const state = { evidence: [] as string[], followups: [] as AgentRunResult["followups"] };
+    const tools = buildTools(agent, task, state);
+    try {
+      const result = await generateText({
+        model: choice.model,
+        system,
+        prompt: `TASK: ${task.title}\nPRIORITY: ${task.priority}\nCONTEXT:\n${context}`,
+        tools,
+        stopWhen: stepCountIs(8),
+        maxOutputTokens: 1500,
+        maxRetries: 1,
+        abortSignal: AbortSignal.timeout(90_000),
+      });
+      const calls = result.steps.flatMap((step) => step.toolCalls.map((call) => call.toolName));
+      const evidence = [
+        ...failures.map((reason) => `model-fallback:${reason}`),
+        ...calls.map((name) => `tool:${name}`),
+        ...state.evidence,
+      ].slice(0, 40);
+      return {
+        ok: Boolean(result.text.trim()),
+        result: result.text.trim().slice(0, 2000) || "Agent finished without a written result.",
+        evidence,
+        followups: state.followups,
+        toolCalls: calls.length,
+        model: choice.id,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "unknown error";
+      failures.push(`${choice.provider}: ${message.slice(0, 160)}`);
+      // Only switch providers when this attempt changed nothing (no findings, handoffs or
+      // dispatched work); a provider error on the first call is always in that case.
+      const untouched = state.evidence.length === 0 && state.followups.length === 0;
+      if (!untouched || index === chain.length - 1) {
+        return { ok: false, result: "Agent run failed: " + failures.join(" | then "), evidence: failures.map((reason) => `model-fallback:${reason}`), followups: [], toolCalls: 0, model: choice.id };
+      }
+    }
   }
+  return { ok: false, result: "Agent run failed: no model answered.", evidence: [], followups: [], toolCalls: 0, model: null };
 }

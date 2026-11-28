@@ -1,6 +1,7 @@
 import { financeDirective, getOrSeedFinanceState } from "./finance-live";
 import { plaidFinanceConfigured, refreshFinanceFromPlaid } from "./plaid-finance";
 import { getTradingState } from "./trading-runtime";
+import { getLocalAgentPresence } from "./trading-device-link";
 import { getJarvisIntegrationRegistry } from "./jarvis-integration-registry";
 import { JARVIS_BALANCED_GOVERNANCE, JARVIS_OPERATING_DOCTRINE } from "./jarvis-core-policy";
 import { infrastructureCheck, integrationsCheck, securityCheck } from "./workforce-checks";
@@ -277,6 +278,10 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
     tradingRuntime.account.connection === "OBSERVING" ||
     tradingRuntime.account.connection === "DEGRADED" ||
     Boolean(tradingRuntime.observer?.observedAt);
+  // The Local Agent heartbeats even when TradingView shows nothing new to read
+  // (for example right after a JARVIS restart): connected and watching, not blocked.
+  const agentPresence = observerOnline ? null : await getLocalAgentPresence().catch(() => null);
+  const observerConnected = observerOnline || agentPresence?.online === true;
   const recentEvents = await getRecentEvents();
   const latestIndicatorEvidence = recentEvents.find((event) => event.type === "trading.indicator_evidence") ?? null;
   const indicatorNote = latestIndicatorEvidence
@@ -284,10 +289,12 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
     : "";
   const tradingResult = (observerOnline
     ? `Observer active. ${tradingRuntime.observer?.symbol ?? "No active symbol"} · ${tradingRuntime.observer?.status ?? "UNKNOWN"} · ${tradingRuntime.today.trades} trade${tradingRuntime.today.trades === 1 ? "" : "s"} today.`
-    : "Waiting for live observations from the Windows Local Agent.") + indicatorNote;
+    : observerConnected
+      ? `Observer connected (${agentPresence?.deviceName ?? "PC"} · ${agentPresence?.observerVersion ?? "unknown version"}); no TradingView order or position to read yet.`
+      : "Waiting for live observations from the Windows Local Agent.") + indicatorNote;
 
   agents = setAgent(agents, "TRADING_OBSERVER", {
-    status: observerOnline ? "DONE" : "BLOCKED",
+    status: observerOnline ? "DONE" : observerConnected ? "IDLE" : "BLOCKED",
     lastRanAt: now,
     lastResult: tradingResult,
     currentWork: observerOnline
@@ -295,14 +302,14 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
       : "Wait for the Local Agent to resume observation; do not invent trading evidence.",
   });
   tasks = updateTask(tasks, tradingTaskResult.task.id, {
-    status: observerOnline ? "DONE" : "BLOCKED",
+    status: observerConnected ? "DONE" : "BLOCKED",
     result: tradingResult,
     evidence: [
       `connection=${tradingRuntime.account.connection}`,
       `observedAt=${tradingRuntime.observer?.observedAt ?? tradingRuntime.account.lastObservedAt ?? "none"}`,
       ...(latestIndicatorEvidence ? [`runtimeEvent=${latestIndicatorEvidence.id}`, "baseline=deviant-refined-baseline-v1.pine"] : []),
     ],
-    blockedReason: observerOnline ? null : "No current Local Agent observation is available.",
+    blockedReason: observerConnected ? null : "No current Local Agent observation is available.",
   });
   await emitHandoff("OBSERVER", "SUPERVISOR", "TRADING", tradingResult);
 

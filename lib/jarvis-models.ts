@@ -41,3 +41,19 @@ export function agentModel(): AgentModelChoice | null {
   if (process.env.OPENAI_API_KEY) return { model: openai(JARVIS_MODELS.gptStandard), provider: "OpenAI", id: JARVIS_MODELS.gptStandard };
   return null;
 }
+
+/**
+ * The agent model plus a fallback from the other provider when both keys exist,
+ * so a billing, auth or outage error at one provider does not stop the workforce.
+ */
+export function agentModels(): AgentModelChoice[] {
+  const primary = agentModel();
+  if (!primary) return [];
+  const chain = [primary];
+  if (primary.provider === "Anthropic" && process.env.OPENAI_API_KEY) {
+    chain.push({ model: openai(JARVIS_MODELS.gptStandard), provider: "OpenAI", id: JARVIS_MODELS.gptStandard });
+  } else if (primary.provider === "OpenAI" && process.env.ANTHROPIC_API_KEY) {
+    chain.push({ model: anthropic(JARVIS_MODELS.claudeDeep), provider: "Anthropic", id: JARVIS_MODELS.claudeDeep });
+  }
+  return chain;
+}
