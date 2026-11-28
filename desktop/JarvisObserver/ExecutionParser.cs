@@ -136,7 +136,9 @@ internal sealed class ExecutionParser
     /// <summary>The canonical execution line for one scan, or null when there is no evidence either way.</summary>
     public string? Canonical(List<OcrRow> rows, DateTime scanAt, string? titleSymbol = null)
     {
-        var canonical = TryBuildExecution(rows, titleSymbol) ?? TryBuildPreparation(rows, titleSymbol);
+        rows = StripMenus(rows);
+        var canonical = TryBuildExecution(rows, titleSymbol) ?? TryBuildPreparation(rows, titleSymbol)
+            ?? TryBuildFromMarkers(rows, titleSymbol, _lastActiveStatus);
         if (canonical is not null)
         {
             _missingScans = 0;
@@ -185,9 +187,91 @@ internal sealed class ExecutionParser
     /// Only drawn while an order or position exists.
     /// </summary>
     internal static bool HasOrderMarkers(IEnumerable<OcrRow> rows) =>
-        rows.Any(row =>
-            Regex.IsMatch(row.Text, @"(^|\s)\d+(?:\.\d+)?\s+(Limit|Stop)\b", RegexOptions.IgnoreCase) ||
-            Regex.IsMatch(row.Text, @"\d+\s*[|/]\s*[+\-−]\s*\$?\d[\d,]*(?:\.\d+)?"));
+        rows.Any(row => OrderLabel.IsMatch(NormalizeNumerals(row.Text)) || IsMoneyChip(row.Text));
+
+    /// <summary>"2 Limit", "2 | Limit", and the divider misread as a letter ("2 L Limit", "2 I Stop").</summary>
+    private static readonly Regex OrderLabel = new(@"(?:^|\s)(\d+(?:\.\d+)?)\s*(?:[|/IlL!]\s*)?(Limit|Stop)\b", RegexOptions.IgnoreCase);
+
+    /// <summary>Bracket/position chip: "1 | -400.00USD", "2 / +650.00", "-730.OOusb" (garbled USD).</summary>
+    private static bool IsMoneyChip(string text)
+    {
+        var normalized = NormalizeNumerals(text);
+        return Regex.IsMatch(normalized, @"\d+\s*[|/IlL!]\s*[+\-−]\s*\$?\d") ||
+            Regex.IsMatch(normalized, @"[+\-−]\s*\$?\d[\d,]*[.,]\d{2}\s*U\s*[S5]", RegexOptions.IgnoreCase);
+    }
+
+    private static double? ChipAmount(string text)
+    {
+        var match = Regex.Match(NormalizeNumerals(text), @"([+\-−])\s*\$?(\d[\d,]*(?:[.,]\d{2})?)");
+        if (!match.Success) return null;
+        var digits = match.Groups[2].Value;
+        // "1,190.00": the last comma/period before two digits is the decimal point.
+        var cleaned = Regex.Replace(digits, @"[.,](\d{2})$", ".$1").Replace(",", "");
+        return ParseNumber(cleaned) is { } value ? (match.Groups[1].Value == "+" ? value : -value) : null;
+    }
+
+    /// <summary>
+    /// Last-resort reading built from the order line itself when the richer readers
+    /// cannot parse the scan (for example the faint draft "Buy" label was not read).
+    /// Quantity and type from "2 | Limit", entry from the price on the same line,
+    /// stop/target from the bracket money chips, side from the label, the line colour,
+    /// or the stop's position. A visible order therefore never reads as "no order".
+    /// </summary>
+    internal static string? TryBuildFromMarkers(List<OcrRow> rows, string? titleSymbol, string? lastStatus)
+    {
+        var label = rows
+            .Select(row => (row, match: OrderLabel.Match(NormalizeNumerals(row.Text))))
+            .Where(item => item.match.Success && item.row.Y > 120)
+            .OrderByDescending(item => item.row.Width)
+            .FirstOrDefault();
+        if (label.row is null) return null;
+        var anchor = label.row;
+
+        var quantity = ParseNumber(label.match.Groups[1].Value);
+        var orderType = label.match.Groups[2].Value.ToUpperInvariant();
+        var entry = FindNearestPriceWide(rows, anchor);
+
+        double? ChipPrice(bool negative)
+        {
+            var chip = rows
+                .Where(row => !ReferenceEquals(row, anchor) && IsMoneyChip(row.Text))
+                .Select(row => (row, amount: ChipAmount(row.Text)))
+                .Where(item => item.amount is not null && (negative ? item.amount < 0 : item.amount > 0))
+                .Where(item => VerticalDistance(item.row, anchor) <= 400)
+                .OrderBy(item => VerticalDistance(item.row, anchor))
+                .Select(item => item.row)
+                .FirstOrDefault();
+            return chip is null ? null : FindNearestPriceWide(rows, chip);
+        }
+        var stop = ChipPrice(negative: true);
+        var target = ChipPrice(negative: false);
+
+        var word = rows
+            .Where(row => Regex.IsMatch(row.Text.Trim(), @"^(Buy|Sell)$", RegexOptions.IgnoreCase))
+            .Where(row => VerticalDistance(row, anchor) <= 12 && row.X < anchor.X && anchor.X - row.X < 260)
+            .Select(row => row.Text.Trim())
+            .FirstOrDefault();
+        string? side =
+            word is not null ? (word.Equals("Buy", StringComparison.OrdinalIgnoreCase) ? "LONG" : "SHORT") :
+            entry is not null && stop is not null && stop != entry ? (stop < entry ? "LONG" : "SHORT") :
+            anchor.MarkerColor == "BLUE" ? "LONG" :
+            anchor.MarkerColor == "RED" ? "SHORT" : null;
+
+        var status = lastStatus is "PENDING" or "PREPARING" ? lastStatus : "PREPARING";
+        return string.Join("|", new[]
+        {
+            "JARVIS_OCR_EXECUTION",
+            $"STATUS={status}",
+            $"SIDE={side ?? ""}",
+            $"QTY={quantity?.ToString(CultureInfo.InvariantCulture) ?? ""}",
+            $"TYPE={orderType}",
+            $"SYMBOL={InferSymbol(rows, anchor, titleSymbol) ?? ""}",
+            $"ENTRY={Format(entry)}",
+            "CURRENT=",
+            $"STOP={Format(stop)}",
+            $"TARGET={Format(target)}",
+        });
+    }
 
     /// <summary>
     /// Makes one order's reading steady across scans: an impossible quantity is
@@ -301,6 +385,7 @@ internal sealed class ExecutionParser
     public static string? TryBuildExecution(List<OcrRow> rows, string? titleSymbol = null)
     {
         var combinedOrders = rows
+            .Where(row => !IsMenuItem(rows, row))
             .Select(ParseCombinedOrder)
             .Where(order => order is not null)
             .Cast<ReconstructedOrder>()
@@ -602,6 +687,31 @@ internal sealed class ExecutionParser
         return FindNearestPrice(rows, anchor, true);
     }
 
+    /// <summary>
+    /// TradingView's chart right-click menu lists "Buy 1 YMZ2026 @ 50,752 limit" and
+    /// "Sell 1 ..." with keyboard shortcuts beside them. Those are offers, not orders:
+    /// a menu row has "Alt +"/"Shift +" on its line or an "Add alert on/Add order on" item next to it.
+    /// </summary>
+    /// <summary>
+    /// Removes open TradingView menus before reading: every menu line ends in a
+    /// keyboard shortcut ("Alt + Shift + B"), so the whole line left of it is menu
+    /// text ("Buy 1 YMZ2026 @ 50,752 limit"), never an order or a price on the chart.
+    /// </summary>
+    internal static List<OcrRow> StripMenus(List<OcrRow> rows)
+    {
+        var shortcuts = rows.Where(row => Regex.IsMatch(row.Text, @"\b(Alt|Shift|Ctrl)\s*\+", RegexOptions.IgnoreCase)).ToList();
+        if (shortcuts.Count == 0) return rows;
+        return rows.Where(row => !shortcuts.Any(cut =>
+            Math.Abs((row.Y + row.Height / 2) - (cut.Y + cut.Height / 2)) <= 8 &&
+            row.X >= cut.X - 340 && row.X <= cut.X + cut.Width)).ToList();
+    }
+
+    internal static bool IsMenuItem(List<OcrRow> rows, OcrRow row) =>
+        rows.Any(other => !ReferenceEquals(other, row) && Math.Abs(other.Y - row.Y) <= 8 && other.X > row.X &&
+            Regex.IsMatch(other.Text, @"\b(Alt|Shift|Ctrl)\s*\+", RegexOptions.IgnoreCase)) ||
+        rows.Any(other => Math.Abs(other.Y - row.Y) <= 90 && Math.Abs(other.X - row.X) <= 40 &&
+            Regex.IsMatch(other.Text, @"^Add (alert|order) on\b", RegexOptions.IgnoreCase));
+
     private static ReconstructedOrder? ParseCombinedOrder(OcrRow row)
     {
         var match = Regex.Match(
@@ -854,8 +964,27 @@ internal sealed class ExecutionParser
         return candidates?.price;
     }
 
+    /// <summary>
+    /// Repairs real Windows OCR misreads inside numbers before they are parsed:
+    /// letters read for digits ("75B" -> 758, "730.OO" -> 730.00), a space after the
+    /// thousands comma ("50, 752" -> 50,752), and a period read for the thousands
+    /// comma ("50.752" -> 50,752, only when the plain value is too small to be a price).
+    /// </summary>
+    internal static string NormalizeNumerals(string text)
+    {
+        static char Digit(char c) => c switch { 'O' or 'o' => '0', 'B' => '8', 'I' or 'l' => '1', _ => c };
+        var swapped = Regex.Replace(text, @"\d[\dOoBIl,.]*[\dOoBIl]|(?<![A-Za-z])[OoBIl]+(?=[\d,.]*\d)",
+            match => new string(match.Value.Select(Digit).ToArray()));
+        var commas = Regex.Replace(swapped, @"(\d),\s+(\d{3})(?!\d)", "$1,$2");
+        return Regex.Replace(commas, @"(?<![\d.,])(\d{1,3})\.(\d{3})(?![\d.,])", match =>
+            double.TryParse(match.Value, NumberStyles.Any, CultureInfo.InvariantCulture, out var plain) && plain < 100
+                ? match.Groups[1].Value + "," + match.Groups[2].Value
+                : match.Value);
+    }
+
     private static double? ExtractPrice(string text)
     {
+        text = NormalizeNumerals(text);
         var matches = Regex.Matches(text, @"(?<![\d$])\d{1,3}(?:,\d{3})+(?:\.\d{1,4})?|(?<![\d$])\d{4,6}(?:\.\d{1,4})?");
         foreach (Match match in matches)
         {

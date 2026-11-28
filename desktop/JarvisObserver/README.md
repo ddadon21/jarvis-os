@@ -1,3 +1,16 @@
+# JARVIS Local Agent 1.1.7
+
+## Reads real Tradovate screens (1.1.7), fixed against Dwight's own OCR history
+- **Garbled numbers repaired:** "50, 752", "50.752", "50, 75B", "-730.OOusb" read as 50,752 / 50,758 / -730.00.
+- **Divider misread as a letter** ("2 L Limit") still counts as an order line.
+- **Order-line fallback:** when the faint "Buy"/"Sell" word is not read, quantity, type, entry,
+  stop, target and side come from the order line, its price, its money chips and its colour.
+  A visible order no longer drops to WAITING and stays stuck there.
+- **Right-click menus are ignored.** "Buy 1 YMZ2026 @ 50,752 limit (Alt+Shift+B)" in the chart
+  menu was recorded as a pending order; menu lines are now removed before reading.
+
+---
+
 # JARVIS Local Agent 1.1.6
 
 ## Steady readings (1.1.6)

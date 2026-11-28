@@ -78,6 +78,70 @@ internal static class ReaderTests
             Check("chart without the order clears", afterCancel.Any(c => c?.Contains("STATUS=FLAT") == true), string.Join(" | ", afterCancel));
         }
 
+        // ---- Real misreads from Dwight's PC (Observer 1.1.6 history, 2026-11-27) ----
+        {
+            Check("numerals: space after comma", ExecutionParser.NormalizeNumerals("50, 752") == "50,752");
+            Check("numerals: period read for thousands comma", ExecutionParser.NormalizeNumerals("50.752") == "50,752");
+            Check("numerals: B read for 8", ExecutionParser.NormalizeNumerals("50, 75B") == "50,758");
+            Check("numerals: O read for 0", ExecutionParser.NormalizeNumerals("-730.OOUS").StartsWith("-730.00"));
+            Check("numerals: real 3-decimal prices untouched", ExecutionParser.NormalizeNumerals("151.234") == "151.234");
+            Check("numerals: words untouched", ExecutionParser.NormalizeNumerals("2 L Limit") == "2 L Limit" && ExecutionParser.NormalizeNumerals("1h 4h IY 5Y") == "1h 4h IY 5Y");
+
+            OcrRow Blue(string t, double x, double y, double w) => new(t, x, y, w, 14) { MarkerColor = "BLUE" };
+            OcrRow Red(string t, double x, double y, double w) => new(t, x, y, w, 14) { MarkerColor = "RED" };
+            var ym = Mandatory.First(m => m.Root == "YM");
+            var t = new DateTime(2026, 11, 28, 0, 24, 26, DateTimeKind.Utc);
+
+            // 19:24:26 - a 2-lot YM buy limit on screen, read as "2 L Limit", entry "50, 752" / "50.752",
+            // no "Buy" word and no bracket chips. 1.1.6 reported FLAT here.
+            var flatMoment = Chart(ym);
+            flatMoment.AddRange(new[]
+            {
+                Blue("2 L Limit", 1355.7, 407.6, 60.6), Blue("2", 1355.7, 407.6, 6.6), new("L", 1372.2, 407.6, 0.9, 14),
+                Blue("Limit", 1383, 408, 33), Blue("50, 752", 1529.9, 407.6, 43.1), Blue("50,", 1529.9, 408, 18.5),
+                Blue("50.752", 1530, 408, 43), Blue("752", 1550.7, 407.6, 22.2),
+                new("50,700", 1529, 448, 48, 14), Red("50,655", 1530, 484, 43), new("50,600", 1529, 527, 48, 14),
+            });
+            Check("real order label with misread divider counts as an order", ExecutionParser.HasOrderMarkers(flatMoment));
+            var parser = new ExecutionParser();
+            var reads = Enumerable.Range(0, 12).Select(k => parser.Canonical(flatMoment, t.AddMilliseconds(700 * k), "YM")).ToList();
+            Check("real 2-lot order never reads FLAT", reads.All(r => r?.Contains("STATUS=FLAT") != true), string.Join(" | ", reads));
+            var first = reads[0] is null ? new() : Fields(reads[0]!);
+            Check("real 2-lot order read from its own line", first.GetValueOrDefault("QTY") == "2" && first.GetValueOrDefault("TYPE") == "LIMIT" &&
+                first.GetValueOrDefault("ENTRY") == "50752" && first.GetValueOrDefault("SIDE") == "LONG" && first.GetValueOrDefault("SYMBOL") == "YM", Dump(first));
+
+            // 19:23:52 - same order with its stop chip; entry "50, 758" / "50, 75B" was left blank by 1.1.6.
+            var entryMoment = Chart(ym);
+            entryMoment.AddRange(new[]
+            {
+                Blue("2 Limit", 1355.7, 402.4, 60.6), Blue("Limit", 1382.7, 402.4, 33.6), Blue("Buy", 1276.2, 402.8, 24.6),
+                Blue("2", 1355.7, 402.8, 6.6), Blue("50, 758", 1529.9, 402.8, 43.5), Blue("50, 75B", 1530, 403, 43),
+                Blue("50,", 1530, 403, 18), Blue("758", 1550.7, 402.8, 22.7),
+                Red("-730.00usb", 1333, 458.7, 77.2), Red(".2", 1283.7, 460.6, 23.7), Red("-730.OOUS", 1333, 461, 69),
+                Red("50,685", 1530, 461, 43), new("50,650", 1529, 488, 43, 14),
+            });
+            var e = Fields(new ExecutionParser().Canonical(entryMoment, t, "YM") ?? "X|");
+            Check("real garbled entry price is read", e.GetValueOrDefault("ENTRY") == "50758", Dump(e));
+            Check("real garbled-USD stop chip is read", e.GetValueOrDefault("STOP") == "50685", Dump(e));
+            Check("real order side and size", e.GetValueOrDefault("SIDE") == "LONG" && e.GetValueOrDefault("QTY") == "2", Dump(e));
+        }
+
+        // ---- Real right-click menu (19:24:08) is not a submitted order ----
+        {
+            var ym = Mandatory.First(m => m.Root == "YM");
+            var menu = Chart(ym);
+            menu.AddRange(new OcrRow[]
+            {
+                new("Add alert on YMI! at 50,752", 1152, 447, 219, 14), new("Alt + A", 1447.5, 449.8, 44.5, 14),
+                new("Buy 1 YMZ2026 @ 50,752 limit", 1153, 503, 234, 14), new("Alt + Shift + B", 1399, 506, 92, 14),
+                new("Sell 1 YMZ2026 @ 50,752 limit", 1152, 543, 235, 14), new("Alt + Shift + S", 1400, 546, 91, 14),
+                new("Add order on YMI! at 50,752...", 1152, 583, 237, 14), new("Shift + T", 1435.8, 585.8, 55.8, 14),
+                new("50,747", 1530, 412, 44, 14), new("50,700", 1529, 448, 48, 14),
+            });
+            var reading = new ExecutionParser().Canonical(menu, new DateTime(2026, 11, 28, 0, 24, 8, DateTimeKind.Utc), "YM");
+            Check("right-click menu is never read as an order", reading is null || reading.Contains("STATUS=FLAT"), reading);
+        }
+
         // ---- Steady readings: kept fields, impossible quantities, new order starts fresh ----
         {
             var p = new ExecutionParser();
