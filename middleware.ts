@@ -79,6 +79,6 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     // Everything except Next internals and static public assets.
-    "/((?!_next/static|_next/image|favicon.ico|jarvis-icon-192.svg|jarvis-icon-512.svg|manifest.webmanifest|sw.js|sentryops-preview/).*)",
+    "/((?!_next/static|_next/image|favicon.ico|jarvis-icon-192.svg|jarvis-icon-512.svg|jarvis-orb-192.png|jarvis-orb-512.png|apple-touch-icon.png|apple-touch-icon-precomposed.png|manifest.webmanifest|sw.js|sentryops-preview/).*)",
   ],
 };

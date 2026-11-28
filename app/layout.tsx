@@ -21,10 +21,12 @@ export const metadata: Metadata = {
   applicationName: "JARVIS",
   icons: {
     icon: [
-      { url: "/jarvis-icon-192.svg", sizes: "192x192", type: "image/svg+xml" },
+      { url: "/jarvis-orb-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/jarvis-orb-512.png", sizes: "512x512", type: "image/png" },
       { url: "/jarvis-icon-512.svg", sizes: "512x512", type: "image/svg+xml" },
     ],
-    apple: "/jarvis-icon-192.svg",
+    // iPhone home screen only accepts PNG: the Jarvis orb.
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   appleWebApp: {
     capable: true,
