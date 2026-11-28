@@ -13,3 +13,9 @@
    - Trading Observer writes trades into Dwight's trading journal automatically
 6. Monday: live-trade test (fill, live P&L, exit).
 7. Dec 15: Twilio number + texting registration (reminder scheduled).
+
+## Voice: parked until the end (Dwight's test, Nov 28 evening)
+- After "Jarvis" there was no "Yes, Dwight?" acknowledgement.
+- Speech tempo still slow.
+- Said it can't open applications (PC control tool not reaching the Local Agent, or the model not calling it).
+- Check first: is the realtime session actually opening (JARVIS APP log: "realtime" errors), or is the backup text path still answering?
