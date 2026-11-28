@@ -74,7 +74,7 @@ internal static class ReaderTests
             Check("visible order never reads FLAT", flats == 0, $"{flats} FLAT reads");
             var clean = Chart(ym);
             Check("clean chart has no order markers", !ExecutionParser.HasOrderMarkers(clean));
-            var afterCancel = Enumerable.Range(10, 3).Select(k => parser.Canonical(clean, t0.AddMilliseconds(700 * k), "YM")).ToList();
+            var afterCancel = Enumerable.Range(10, ExecutionParser.ClearScansAfterOrder).Select(k => parser.Canonical(clean, t0.AddMilliseconds(700 * k), "YM")).ToList();
             Check("chart without the order clears", afterCancel.Any(c => c?.Contains("STATUS=FLAT") == true), string.Join(" | ", afterCancel));
         }
 
