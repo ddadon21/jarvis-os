@@ -570,6 +570,32 @@ async function writeDurableWorkforceState(state: WorkforceState): Promise<void> 
   await writeDurableSnapshot(WORKFORCE_SNAPSHOT_KEY, state, "JARVIS WORKFORCE", state.lastCycleAt ?? new Date().toISOString());
 }
 
+/** One notification sent by the JARVIS notification center (lib/notify.ts). */
+export type NotificationRecord = {
+  id: string;
+  key: string;
+  at: string;
+  event: string;
+  title: string;
+  message: string;
+  outcomes: Array<{ channel: string; ok: boolean; detail: string }>;
+};
+const NOTIFY_LOG_KEY = "jarvis:runtime:notifications:v1";
+const NOTIFY_LOG_SNAPSHOT_KEY = "runtime.notifications.v1";
+
+export async function getNotificationLog(): Promise<NotificationRecord[]> {
+  const cached = await readValue<NotificationRecord[]>(NOTIFY_LOG_KEY);
+  if (cached) return cached;
+  const durable = (await readDurableSnapshot<{ items: NotificationRecord[] }>(NOTIFY_LOG_SNAPSHOT_KEY))?.items ?? [];
+  await writeValue(NOTIFY_LOG_KEY, durable);
+  return durable;
+}
+
+export async function setNotificationLog(items: NotificationRecord[]): Promise<void> {
+  await writeValue(NOTIFY_LOG_KEY, items);
+  await writeDurableSnapshot(NOTIFY_LOG_SNAPSHOT_KEY, { items }, "JARVIS NOTIFY", items[0]?.at ?? new Date().toISOString());
+}
+
 /** Seller leads found by the Lead Generator (facts only, newest first). */
 export type StoredLead = {
   key: string;

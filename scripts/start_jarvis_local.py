@@ -225,6 +225,35 @@ def show_leads(env: dict[str, str]) -> int:
     return 0
 
 
+def test_notify(env: dict[str, str], channels: list[str] | None) -> int:
+    """Send a test notification through every configured channel (or the ones named)."""
+    print("\nNOTIFICATION TEST")
+    print("-" * 64)
+    request = urllib.request.Request(
+        "http://localhost:3000/api/notify",
+        data=json.dumps({"action": "TEST", **({"channels": channels} if channels else {})}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    auth_header(request, env)
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        print("Failed:", error.code, error.read().decode("utf-8", "ignore")[:300])
+        return 1
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        print("JARVIS is not answering (start it first):", error)
+        return 1
+    outcomes = (result.get("record") or {}).get("outcomes") or []
+    if not outcomes:
+        print("  No channel is configured yet. Add NTFY_TOPIC (and Twilio for texts/calls) to .env.local.")
+        return 1
+    for item in outcomes:
+        print(f"  {item.get('channel', ''):<6} {'OK' if item.get('ok') else 'FAILED':<7} {item.get('detail', '')}")
+    return 0 if result.get("ok") else 1
+
+
 def test_agent(env: dict[str, str]) -> int:
     """Give the Supervisor one real job and show model, tool use, evidence and verification."""
     print("\nAGENT TEST: Supervisor -> infrastructure health report")
@@ -367,6 +396,7 @@ def main() -> int:
     parser.add_argument("--status", action="store_true", help="Only print the status of an already running JARVIS.")
     parser.add_argument("--work", action="store_true", help="List the latest saved workforce tasks.")
     parser.add_argument("--test-ai", action="store_true", help="Make one tiny real call to each AI provider.")
+    parser.add_argument("--test-notify", nargs="*", metavar="CHANNEL", help="Send a test notification (push, email, sms, call).")
     parser.add_argument("--leads", action="store_true", help="List the newest seller leads.")
     parser.add_argument("--test-handoff", action="store_true", help="Supervisor hands a task to the Trading Observer, which runs it.")
     parser.add_argument("--test-agent", action="store_true", help="Run one real Supervisor task against a running JARVIS.")
@@ -377,6 +407,9 @@ def main() -> int:
 
     if args.test_ai:
         return test_ai(read_env(ENV_FILE))
+
+    if args.test_notify is not None:
+        return test_notify(read_env(ENV_FILE), args.test_notify or None)
 
     if args.leads:
         return show_leads(read_env(ENV_FILE))
