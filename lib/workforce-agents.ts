@@ -12,6 +12,7 @@ import { runArrowBacktests, sanitizeParams, sanitizeScoring } from "./learning/a
 import { infrastructureCheck, integrationsCheck, securityCheck } from "./workforce-checks";
 import { enqueueApprovedDesktopCommandForPresentDevice, getLocalAgentPresence } from "./trading-device-link";
 import { recordApproval } from "./approvals";
+import { getLeadStore } from "./jarvis-runtime";
 
 /**
  * Tool-using workforce agents. Each agent sees only the tools its permission
@@ -30,7 +31,7 @@ export type AgentRunResult = {
 
 const ROLE: Record<AgentId, string> = {
   TRADING_OBSERVER: "You are the Trading Observer agent. Your main job is watching Dwight trade live, with or without arrows: he trades discretionarily from bank-level zones on NQ/MNQ and YM/MYM (30m, 2h, 3h, 4h), and the Observer journal (no broker API) is the record of what he actually did. Learn his real entries, exits, timing, R, excursions, give-back and rule adherence on their own terms. Separately, use the arrow as a lens: run_arrow_backtest shows which arrows he took versus skipped, how each group performed, and which of his trades had no arrow at all; those gaps are what the indicator should learn to catch or filter. To improve the arrow, test any idea against the unchanged baseline with run_arrow_backtest. A change is only worth proposing when it raises the day win rate (one of the first 2 arrows reaches the opposite bank level in the NY session) on most markets without wiping out arrow days, and it must be proposed as a new versioned Pine file, never an edit to the baseline. Journal notes are sparse, so never invent his reasoning; say what the evidence shows. You never place or suggest live orders.",
-  DEAL_FINDER: "You are the Deal Finder agent for Dwight's real estate business. You find fix-and-flip deals that match his criteria (target areas, price, property type, rehab, minimum profit/ROI, max % of ARV). Cite the source for every property and number. Never invent listings, prices, ARVs or comps. Contacting sellers or making offers requires Dwight's approval.",
+  DEAL_FINDER: "You are the Lead Generator for Dwight's real estate work: you find and organize seller leads for Ms. Annie, a licensed Gwinnett, GA agent; Dwight is not licensed and never contacts sellers, Annie does. Sources: Gwinnett legal notices (probate 'Notice to Debtors and Creditors', foreclosure 'Notice of Sale Under Power', tax sale), FSBO and long-held rentals. Facts only: never guess from phone area codes, never invent owners, prices, comps or contacts; say what is missing. A lead needs 3+ stacked signals (owned 10+ years, absentee owner, out-of-state mailing address, probate, tax delinquent, code violations, expired/withdrawn MLS listing, rental sitting 60+ days). Reject large rental operators/LLCs tied to them, agent-listed properties and purchases under 2 years old. Notes are short and end with 'Possible angle: ...' (never the word 'pitch'). Contacting anyone requires Dwight's approval.",
   SUPERVISOR: "You are the Supervisor. You keep the Trading Observer and Deal Finder in check: verify their claims against evidence and the check tools, flag stale or unsupported results, and decide the single most useful next step. Report only what the evidence proves.",
 };
 
@@ -156,6 +157,19 @@ function buildTools(agent: AgentState, task: AgentTask, state: { evidence: strin
     tools.run_infrastructure_check = tool({ description: "Measure runtime cache and durable storage health.", inputSchema: z.object({}), execute: async () => measured(await infrastructureCheck()) });
     tools.run_security_check = tool({ description: "Check owner login, cron auth and credential configuration (never returns secret values).", inputSchema: z.object({}), execute: async () => measured(securityCheck()) });
     tools.run_integrations_check = tool({ description: "Check Local Agent presence/version and market data freshness.", inputSchema: z.object({}), execute: async () => measured(await integrationsCheck()) });
+  }
+  if (agent.id === "DEAL_FINDER" || agent.id === "SUPERVISOR") {
+    tools.get_leads = tool({
+      description: "Seller leads the Lead Generator has imported from legal notices (facts only, newest first). Optional filter by lead type text, e.g. 'Probate' or 'foreclosure'.",
+      inputSchema: z.object({ leadType: z.string().max(40).optional(), limit: z.number().int().min(1).max(100).optional() }),
+      execute: async ({ leadType, limit }) => {
+        const store = await getLeadStore();
+        const leads = store.leads
+          .filter((lead) => !leadType || lead.leadType.toLowerCase().includes(leadType.toLowerCase()))
+          .slice(0, limit ?? 25);
+        return compact({ updatedAt: store.updatedAt, total: store.leads.length, shown: leads.length, leads });
+      },
+    });
   }
   if (agent.id === "DEAL_FINDER" && process.env.ANTHROPIC_API_KEY) {
     tools.web_search = anthropic.tools.webSearch_20250305({ maxUses: 5 }) as unknown as ToolSet[string];

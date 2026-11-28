@@ -5,6 +5,7 @@ import { getJarvisIntegrationRegistry } from "./jarvis-integration-registry";
 import { JARVIS_BALANCED_GOVERNANCE, JARVIS_OPERATING_DOCTRINE } from "./jarvis-core-policy";
 import { infrastructureCheck, integrationsCheck, securityCheck } from "./workforce-checks";
 import { runAgentTask } from "./workforce-agents";
+import { runLeadIntake } from "./lead-intake";
 import { compareClaims, freshClaims, groupsToRecheck, needsRecheck, parseCheckEvidence, recheckVerdict, type CheckGroup, type FreshChecks } from "./workforce-verify";
 import { recordApproval } from "./approvals";
 import {
@@ -52,11 +53,11 @@ const DEFAULT_AGENTS: AgentState[] = [
   {
     id: "DEAL_FINDER",
     domain: "SENTRYOPS",
-    status: "BLOCKED",
+    status: "IDLE",
     permissionCeiling: "ANALYZE",
     lastRanAt: null,
-    lastResult: "Waiting for deal criteria and a property data source.",
-    currentWork: "Find fix-and-flip deals that match Dwight's criteria and learn from the deals he picks.",
+    lastResult: "Waiting for the first legal-notice file in leadgen\\inbox.",
+    currentWork: "Lead Generator: turn Gwinnett legal notices into facts-only seller leads for Annie (probate, foreclosure, tax sale).",
   },
   {
     id: "SUPERVISOR",
@@ -248,7 +249,7 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
   tasks = tradingTaskResult.tasks;
 
   const dealTaskResult = ensureTask(tasks, {
-    title: "Search target areas for fix-and-flip deals that match criteria",
+    title: "Import new legal-notice leads (probate, foreclosure, tax sale) for Annie",
     domain: "SENTRYOPS",
     assignedTo: "DEAL_FINDER",
     priority: "HIGH",
@@ -305,22 +306,29 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
   });
   await emitHandoff("OBSERVER", "SUPERVISOR", "TRADING", tradingResult);
 
-  // Deal Finder: criteria live in Dwight's browser and no property data source is connected yet.
+  // Lead Generator (DEAL_FINDER slot): plain-code intake of legal notices dropped in leadgen/inbox.
   tasks = updateTask(tasks, dealTaskResult.task.id, { status: "RUNNING", result: null, blockedReason: null });
-  const dealResult = "Not searching yet: deal criteria are only saved in the browser and no property listing data source is connected.";
+  const intake = await runLeadIntake(now).catch((error) => ({
+    ok: false, files: [], newLeads: 0, totalLeads: 0,
+    message: "Lead intake crashed: " + (error instanceof Error ? error.message : "unknown error"),
+    evidence: ["leadgen=crashed"],
+  }));
+  const dealResult = intake.message;
   agents = setAgent(agents, "DEAL_FINDER", {
-    status: "BLOCKED",
+    status: intake.ok ? (intake.files.length ? "DONE" : "IDLE") : "BLOCKED",
     lastRanAt: now,
     lastResult: dealResult,
-    currentWork: "Waiting for criteria to sync to Jarvis and a property data source, then search target areas and rank deals.",
+    currentWork: intake.ok
+      ? `Lead Generator: ${intake.totalLeads} lead(s) on file. Watching leadgen\\inbox for the next legal-notice PDF.`
+      : "Lead Generator is blocked: fix the lead worker problem reported in the last result.",
   });
   tasks = updateTask(tasks, dealTaskResult.task.id, {
-    status: "BLOCKED",
+    status: intake.ok ? "DONE" : "BLOCKED",
     result: dealResult,
-    evidence: ["criteriaStore=browser-only", "propertyDataSource=none"],
-    blockedReason: "Needs deal criteria stored in Jarvis and a property data source.",
+    evidence: intake.evidence,
+    blockedReason: intake.ok ? null : dealResult,
   });
-  await emitHandoff("DEAL FINDER", "SUPERVISOR", "SENTRYOPS", dealResult);
+  await emitHandoff("LEAD GENERATOR", "SUPERVISOR", "SENTRYOPS", dealResult);
 
   // Finance data still refreshes in the background for the Finance page (no agent lane).
   const financeRefresh = plaidFinanceConfigured() ? await refreshFinanceFromPlaid().catch(() => null) : null;
@@ -891,10 +899,10 @@ function buildWorldState(input: {
       },
       {
         domain: "SENTRYOPS",
-        status: "BLOCKED",
+        status: "UNKNOWN",
         truth: "OBSERVED",
-        summary: "Real Estate: Deal Finder is waiting for criteria stored in Jarvis and a property data source.",
-        source: "workforce.deal-finder",
+        summary: "Real Estate: the Lead Generator turns Gwinnett legal notices dropped in leadgen\\inbox into seller leads for Annie; see its latest task result for counts.",
+        source: "workforce.lead-generator",
         asOf: input.now,
       },
       {
@@ -939,12 +947,12 @@ function buildScenarioBook(input: {
     },
     {
       id: "scenario-deal-data-gap",
-      title: "Deal Finder has no data to search",
-      trigger: "Criteria are not stored in Jarvis or no property listing source is connected.",
-      impact: "No deals reach the pipeline, so good flips in the target areas are missed.",
-      response: "Sync criteria to Jarvis, connect a listing data source, then search, score and rank deals each cycle.",
+      title: "Lead Generator gets no new notices",
+      trigger: "No legal-notice file has been dropped into leadgen\\inbox this week.",
+      impact: "No new probate, foreclosure or tax-sale leads reach Annie's list.",
+      response: "Download the weekly Gwinnett legal notices (Wednesdays) into leadgen\\inbox; the next cycle imports them.",
       owner: "DEAL_FINDER",
-      status: "ACTIVE",
+      status: "WATCH",
     },
     {
       id: "scenario-cashflow-shock",

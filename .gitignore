@@ -20,3 +20,5 @@ next-env.d.ts
 leadgen/data/
 leadgen/out/
 __pycache__/
+leadgen/inbox/*
+!leadgen/inbox/.gitkeep

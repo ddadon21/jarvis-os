@@ -203,6 +203,28 @@ def test_handoff(env: dict[str, str]) -> int:
     return 0 if passed else 1
 
 
+def show_leads(env: dict[str, str]) -> int:
+    """Newest seller leads the Lead Generator has imported."""
+    request = urllib.request.Request("http://localhost:3000/api/leads?limit=25")
+    auth_header(request, env)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        print("JARVIS is not answering (start it first):", error)
+        return 1
+    print(f"\nLEADS ({data.get('total', 0)} on file, newest first)")
+    print("-" * 64)
+    for lead in data.get("leads", []):
+        where = lead.get("address") or "(address not in notice)"
+        print(f"  {lead.get('dateFound', ''):<10}  {lead.get('leadType', ''):<20}  {where}, {lead.get('city', '')}")
+        if lead.get("ownerOrEstate"):
+            print(f"              owner/estate: {lead['ownerOrEstate']}" + (f" | rep: {lead['representative']}" if lead.get("representative") else ""))
+    print(f"\nDrop new legal-notice PDFs into: {data.get('inbox')}")
+    print("The next 15-minute cycle imports them (or press RUN TEAM NOW).")
+    return 0
+
+
 def test_agent(env: dict[str, str]) -> int:
     """Give the Supervisor one real job and show model, tool use, evidence and verification."""
     print("\nAGENT TEST: Supervisor -> infrastructure health report")
@@ -345,6 +367,7 @@ def main() -> int:
     parser.add_argument("--status", action="store_true", help="Only print the status of an already running JARVIS.")
     parser.add_argument("--work", action="store_true", help="List the latest saved workforce tasks.")
     parser.add_argument("--test-ai", action="store_true", help="Make one tiny real call to each AI provider.")
+    parser.add_argument("--leads", action="store_true", help="List the newest seller leads.")
     parser.add_argument("--test-handoff", action="store_true", help="Supervisor hands a task to the Trading Observer, which runs it.")
     parser.add_argument("--test-agent", action="store_true", help="Run one real Supervisor task against a running JARVIS.")
     args = parser.parse_args()
@@ -354,6 +377,9 @@ def main() -> int:
 
     if args.test_ai:
         return test_ai(read_env(ENV_FILE))
+
+    if args.leads:
+        return show_leads(read_env(ENV_FILE))
 
     if args.test_handoff:
         return test_handoff(read_env(ENV_FILE))

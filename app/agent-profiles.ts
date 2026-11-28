@@ -89,15 +89,15 @@ export const AGENT_PROFILES: Record<string, AgentProfile> = {
     handoffName: "OBSERVER",
   },
   DEAL_FINDER: {
-    name: "DEAL FINDER",
-    short: "DF",
-    role: "Real Estate · Fix & Flip",
-    station: "Deal Desk",
+    name: "LEAD GENERATOR",
+    short: "LG",
+    role: "Real Estate · Seller Leads for Annie",
+    station: "Lead Desk",
     icon: House,
-    specialty: "Target areas · criteria · ranked deals",
+    specialty: "Probate · foreclosure · tax-sale notices",
     accent: "#22c55e",
-    zone: "DEAL DESK",
-    handoffName: "DEAL FINDER",
+    zone: "LEAD DESK",
+    handoffName: "LEAD GENERATOR",
   },
 };
 

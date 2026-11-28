@@ -1,5 +1,15 @@
 # Lead Generator (v1)
 
+## Inside JARVIS (automatic)
+Drop the week's Gwinnett legal-notice PDF (or .txt) into `leadgen\inbox`. On the next
+15-minute cycle (or RUN TEAM NOW) the Lead Generator agent reads it with this worker,
+saves the new leads in JARVIS, writes the Candidates-tab CSV to `leadgen\out`, and moves the
+file to `leadgen\inbox\processed`. List leads with:
+```
+python scripts\start_jarvis_local.py --leads
+```
+Files in the inbox are never committed to git.
+
 Plain-code workers for Annie's Gwinnett seller leads. No AI model needed.
 
 ## Setup (once)

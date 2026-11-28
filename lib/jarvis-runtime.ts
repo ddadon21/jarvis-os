@@ -570,6 +570,41 @@ async function writeDurableWorkforceState(state: WorkforceState): Promise<void> 
   await writeDurableSnapshot(WORKFORCE_SNAPSHOT_KEY, state, "JARVIS WORKFORCE", state.lastCycleAt ?? new Date().toISOString());
 }
 
+/** Seller leads found by the Lead Generator (facts only, newest first). */
+export type StoredLead = {
+  key: string;
+  address: string;
+  city: string;
+  leadType: string;
+  ownerOrEstate: string;
+  representative: string;
+  representativeAddress: string;
+  saleDate: string;
+  parcel: string;
+  firstRead: string;
+  source: string;
+  dateFound: string;
+  vetted: boolean;
+};
+export type LeadStore = { updatedAt: string | null; leads: StoredLead[]; processedFiles: string[] };
+
+const LEADS_KEY = "jarvis:runtime:leads:v1";
+const LEADS_SNAPSHOT_KEY = "runtime.leads.v1";
+
+export async function getLeadStore(): Promise<LeadStore> {
+  const cached = await readValue<LeadStore>(LEADS_KEY);
+  if (cached) return cached;
+  const durable = await readDurableSnapshot<LeadStore>(LEADS_SNAPSHOT_KEY);
+  const store = durable ?? { updatedAt: null, leads: [], processedFiles: [] };
+  await writeValue(LEADS_KEY, store);
+  return store;
+}
+
+export async function setLeadStore(store: LeadStore): Promise<void> {
+  await writeValue(LEADS_KEY, store);
+  await writeDurableSnapshot(LEADS_SNAPSHOT_KEY, store, "JARVIS LEAD GENERATOR", store.updatedAt ?? new Date().toISOString());
+}
+
 export async function getFinanceState(): Promise<FinanceRuntimeState | null> {
   const cached = await readValue<FinanceRuntimeState>(FINANCE_STATE_KEY);
   if (cached) return cached;
