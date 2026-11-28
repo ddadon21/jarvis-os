@@ -24,7 +24,22 @@ type RealtimeEvent = {
   type?: string;
   transcript?: string;
   delta?: string;
+  name?: string;
+  call_id?: string;
+  arguments?: string;
   error?: { message?: string };
+};
+
+/** Voice screen names (go_to_screen) → routes. Domains open the Work screen on that domain. */
+const VOICE_SCREEN_ROUTES: Record<string, string> = {
+  home: "/home",
+  work: "/work",
+  trading: "/work?domain=TRADING",
+  finance: "/work?domain=FINANCE",
+  "real-estate": "/work?domain=SENTRYOPS",
+  life: "/work?domain=LIFE",
+  workforce: "/workforce",
+  learning: "/learning",
 };
 
 const JarvisVoiceContext = createContext<JarvisVoiceContextValue | null>(null);
@@ -353,6 +368,9 @@ export default function JarvisVoiceProvider({ children }: { children: React.Reac
           appendMessage("assistant", event.transcript);
         }
         break;
+      case "response.function_call_arguments.done":
+        void runRealtimeTool(event.name ?? "", event.call_id ?? "", event.arguments ?? "{}");
+        break;
       case "response.done":
         setVoice("LISTENING");
         setCaption("REALTIME VOICE ONLINE · CONTINUE SPEAKING");
@@ -365,6 +383,53 @@ export default function JarvisVoiceProvider({ children }: { children: React.Reac
       default:
         break;
     }
+  }
+
+  /** Carry out a voice tool call, hand the result back, and let Jarvis speak it. */
+  async function runRealtimeTool(name: string, callId: string, rawArgs: string) {
+    if (!callId) return;
+    let args: Record<string, unknown> = {};
+    try {
+      args = JSON.parse(rawArgs || "{}") as Record<string, unknown>;
+    } catch {
+      args = {};
+    }
+    let output: Record<string, unknown>;
+    try {
+      if (name === "go_to_screen") {
+        const screen = String(args.screen ?? "");
+        const route = VOICE_SCREEN_ROUTES[screen];
+        if (route) {
+          router.push(route);
+          const domain = route.match(/domain=([A-Z]+)/)?.[1];
+          if (domain) window.setTimeout(() => window.dispatchEvent(new CustomEvent("jarvis:domain", { detail: domain })), 150);
+          output = { ok: true, opened: screen };
+        } else {
+          output = { ok: false, error: `Unknown screen ${screen}.` };
+        }
+      } else if (name === "ask_jarvis") {
+        setVoice("THINKING");
+        setCaption("JARVIS CHECKING");
+        const response = await fetch("/api/realtime/tool", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, question: String(args.question ?? "") }),
+        });
+        output = (await response.json().catch(() => ({ answer: "That lookup failed." }))) as Record<string, unknown>;
+      } else {
+        output = { ok: false, error: `Unknown tool ${name}.` };
+      }
+    } catch (error) {
+      output = { ok: false, error: error instanceof Error ? error.message : "Tool failed." };
+    }
+    const channel = realtimeChannelRef.current;
+    if (!channel || channel.readyState !== "open") return;
+    channel.send(JSON.stringify({
+      type: "conversation.item.create",
+      item: { type: "function_call_output", call_id: callId, output: JSON.stringify(output) },
+    }));
+    channel.send(JSON.stringify({ type: "response.create" }));
+    touchRealtime();
   }
 
   async function startRealtime(initialCommand = "") {

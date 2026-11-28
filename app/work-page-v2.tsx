@@ -176,10 +176,21 @@ export default function WorkV2() {
 
   useEffect(() => {
     hydrateFromState();
+    // ?domain=TRADING (voice "open trading", links) wins over the saved domain.
+    const fromUrl = (value: string | null) => {
+      const next = (value ?? "").toUpperCase();
+      if (["TRADING", "FINANCE", "SENTRYOPS", "LIFE", "CORE"].includes(next)) setDomain(next as Domain);
+    };
+    fromUrl(new URLSearchParams(window.location.search).get("domain"));
     setHydrated(true);
     const refresh = () => hydrateFromState();
+    const onDomain = (event: Event) => fromUrl(String((event as CustomEvent).detail ?? ""));
     window.addEventListener("jarvis-state-updated", refresh);
-    return () => window.removeEventListener("jarvis-state-updated", refresh);
+    window.addEventListener("jarvis:domain", onDomain);
+    return () => {
+      window.removeEventListener("jarvis-state-updated", refresh);
+      window.removeEventListener("jarvis:domain", onDomain);
+    };
   }, []);
 
   useEffect(() => {
