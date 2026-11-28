@@ -479,8 +479,11 @@ def main() -> int:
     env = read_env(ENV_FILE)
     if fetch_health(env) is not None:
         print("\nJARVIS is already running on localhost:3000. Not starting a second copy.")
-        print("To restart: close the JARVIS APP and JARVIS WORKFLOWS windows, then run this again.")
+        print("To load new code: close the two windows titled JARVIS APP and JARVIS WORKFLOWS,")
+        print("then run this again.")
         print_health(fetch_health(env))
+        if not args.no_browser:
+            webbrowser.open("http://localhost:3000/home")
         return 0
 
     if args.dev:
