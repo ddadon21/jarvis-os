@@ -413,6 +413,7 @@ def main() -> int:
     parser.add_argument("--install", action="store_true", help="Run npm install even if node_modules exists.")
     parser.add_argument("--dev", action="store_true", help="Development mode (live code reload, much slower).")
     parser.add_argument("--rebuild", action="store_true", help="Rebuild the production version even if nothing changed.")
+    parser.add_argument("--no-update", action="store_true", help="Do not download the latest Jarvis code before starting.")
     parser.add_argument("--restart", action="store_true", help="Stop the running JARVIS first, then start it again (loads new code).")
     parser.add_argument("--no-workflow-ui", action="store_true", help="Do not launch the Workflow inspector.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open JARVIS Core automatically.")
@@ -490,6 +491,25 @@ def main() -> int:
         print("\nEnvironment:")
         print("  model provider:", "READY" if model_ready else "MISSING ANTHROPIC_API_KEY / OPENAI_API_KEY (plain-code checks still run)")
         print("  durable Supabase:", "READY" if supabase_ready else "INCOMPLETE (local app can run, durable state may not)")
+
+    if not args.no_update and (ROOT / ".git").exists():
+        # Download the newest Jarvis code (fast-forward only: never overwrites local edits).
+        try:
+            before = subprocess.run([command("git") or "git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False).stdout.strip()
+            pulled = subprocess.run([command("git") or "git", "pull", "--ff-only"], cwd=ROOT, capture_output=True, text=True, check=False, timeout=60)
+            after = subprocess.run([command("git") or "git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False).stdout.strip()
+            if pulled.returncode != 0:
+                print("\nCould not download updates (continuing with the code you have):", (pulled.stderr or pulled.stdout).strip().splitlines()[-1:] )
+            elif before != after:
+                print(f"\nDownloaded the latest Jarvis code ({before[:7]} -> {after[:7]}).")
+                if (ROOT / "package.json").exists():
+                    changed = subprocess.run([command("git") or "git", "diff", "--name-only", before, after], cwd=ROOT, capture_output=True, text=True, check=False).stdout
+                    if "package-lock.json" in changed or "package.json" in changed:
+                        args.install = True
+            else:
+                print("\nJarvis code is up to date.")
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print("\nUpdate check skipped:", error)
 
     if args.install or not (ROOT / "node_modules").exists():
         print("\nInstalling Node dependencies...")
