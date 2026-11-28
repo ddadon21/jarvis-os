@@ -37,8 +37,9 @@ const READ_ONLY = new Set<LocalAgentDesktopAction>(["GET_CONTEXT", "SCREEN_CAPTU
 
 export async function POST(request: Request) {
   if (!requestIsOwner(request)) return Response.json({ ok: false, error: "Owner login required." }, { status: 401 });
-  const controllerToken = bearer(request);
-  if (!controllerToken) return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  // A paired browser sends its controller token; any other owner session (e.g. Dwight's phone)
+  // controls the Local Agent that is currently online.
+  const controllerToken = bearer(request) || null;
 
   const body = await request.json().catch(() => null) as {
     action?: LocalAgentDesktopAction;
@@ -84,8 +85,8 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
-  const controllerToken = bearer(request);
-  if (!controllerToken) return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  const controllerToken = bearer(request) || null;
+  if (!controllerToken && !requestIsOwner(request)) return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
   const id = new URL(request.url).searchParams.get("id");
   const state = await getDesktopCommandResult(controllerToken, id);

@@ -640,8 +640,14 @@ export function desktopActionRequiresApproval(action: LocalAgentDesktopAction) {
   return USER_AUTHORIZED_DESKTOP_ACTIONS.has(action);
 }
 
+async function presentDeviceLink() {
+  const presence = await cacheGet<{ deviceId?: string }>(LOCAL_AGENT_PRESENCE_KEY);
+  return presence?.deviceId ? loadLink(presence.deviceId) : null;
+}
+
+/** controllerToken null = the Local Agent currently present (caller must be the verified owner session). */
 export async function enqueueDesktopCommand(
-  controllerToken: string,
+  controllerToken: string | null,
   input: {
     action: LocalAgentDesktopAction;
     target?: string | null;
@@ -650,7 +656,7 @@ export async function enqueueDesktopCommand(
     authorization?: "READ_ONLY" | "USER_AUTHORIZED";
   },
 ) {
-  const link = await resolveController(controllerToken);
+  const link = controllerToken ? await resolveController(controllerToken) : await presentDeviceLink();
   if (!link) return null;
 
   const action = input.action;
@@ -708,8 +714,8 @@ export async function enqueueApprovedDesktopCommandForPresentDevice(input: {
   return command;
 }
 
-export async function getDesktopCommandResult(controllerToken: string, commandId?: string | null) {
-  const link = await resolveController(controllerToken);
+export async function getDesktopCommandResult(controllerToken: string | null, commandId?: string | null) {
+  const link = controllerToken ? await resolveController(controllerToken) : await presentDeviceLink();
   if (!link) return null;
   if (commandId) {
     const found = await findResult(link.deviceId, "DESKTOP", commandId);

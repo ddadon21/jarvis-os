@@ -95,6 +95,8 @@ function choices(route: Route): Choice[] {
     if (hasOpenAI) list.push({ provider: "OpenAI", brain: "GPT", model: STANDARD_MODEL });
   } else {
     if (hasOpenAI) list.push({ provider: "OpenAI", brain: "GPT", model: route === "FAST" ? FAST_MODEL : STANDARD_MODEL });
+    // If the fast model name isn't available on this account, the standard GPT still answers.
+    if (hasOpenAI && route === "FAST" && FAST_MODEL !== STANDARD_MODEL) list.push({ provider: "OpenAI", brain: "GPT", model: STANDARD_MODEL });
     if (hasAnthropic) list.push({ provider: "Anthropic", brain: "CLAUDE", model: DEEP_MODEL });
   }
 
@@ -457,6 +459,7 @@ export async function POST(request: Request) {
             }
             completed = true;
           } catch (error) {
+            console.warn("[jarvis] chat model failed:", choice.provider, choice.model, error instanceof Error ? error.message.slice(0, 300) : error);
             if (streamed || index === candidates.length - 1) throw error;
           }
         }

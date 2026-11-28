@@ -211,7 +211,7 @@ async function pollResult(token: string, id: string, timeoutMs = 10_000, interva
     await new Promise(resolve => window.setTimeout(resolve, intervalMs));
     const response = await fetch("/api/desktop/command?id=" + encodeURIComponent(id), {
       cache: "no-store",
-      headers: { Authorization: "Bearer " + token },
+      headers: token ? { Authorization: "Bearer " + token } : {},
     });
     if (!response.ok) break;
     const body = await response.json() as { result?: DesktopResult | null; pending?: boolean };
@@ -222,20 +222,14 @@ async function pollResult(token: string, id: string, timeoutMs = 10_000, interva
 }
 
 export async function executeDesktopIntent(intent: DesktopIntent) {
+  // Paired browser: its controller token. Any other owner session (phone): the PC that is online.
   const token = window.localStorage.getItem(CONTROLLER_KEY) ?? "";
-  if (!token) {
-    return {
-      handled: true,
-      ok: false,
-      message: "The Windows Local Agent isn't paired to this browser yet. Pair it from Trading first, then I can control the PC through the same secure link.",
-    };
-  }
 
   const response = await fetch("/api/desktop/command", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: "Bearer " + token,
+      ...(token ? { Authorization: "Bearer " + token } : {}),
     },
     body: JSON.stringify({
       ...intent,

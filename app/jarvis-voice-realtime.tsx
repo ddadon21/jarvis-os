@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { loadJarvisState, saveJarvisState } from "../lib/jarvis-state";
-import { tryExecuteDesktopText } from "../lib/jarvis-desktop-client";
+import { executeDesktopIntent, tryExecuteDesktopText, type DesktopIntent } from "../lib/jarvis-desktop-client";
 import { tryExecuteGoogleWorkspaceText } from "../lib/jarvis-google-client";
 import JarvisPresence from "./jarvis-presence";
 
@@ -44,7 +44,9 @@ const VOICE_SCREEN_ROUTES: Record<string, string> = {
 
 const JarvisVoiceContext = createContext<JarvisVoiceContextValue | null>(null);
 const VOICE_STORAGE_KEY = "jarvis-voice-enabled-v1";
-const REALTIME_IDLE_MS = 10 * 60_000;
+const REALTIME_IDLE_MS = 45_000;
+/** After a realtime failure, use the text path for a while instead of retrying every wake word. */
+const REALTIME_RETRY_MS = 5 * 60_000;
 
 export function useJarvisVoice() {
   const value = useContext(JarvisVoiceContext);
@@ -76,6 +78,7 @@ function scoreFallbackVoice(voice: SpeechSynthesisVoice) {
 
 export default function JarvisVoiceProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const realtimeFailedAtRef = useRef(0);
   const pathname = usePathname();
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [voiceState, setVoiceState] = useState<JarvisVoiceState>("STANDBY");
@@ -165,7 +168,8 @@ export default function JarvisVoiceProvider({ children }: { children: React.Reac
   }, []);
 
   useEffect(() => {
-    const remembered = window.localStorage.getItem(VOICE_STORAGE_KEY) === "true";
+    // Always listening for "Jarvis" unless Dwight switched voice off on this device.
+    const remembered = window.localStorage.getItem(VOICE_STORAGE_KEY) !== "false";
     if (remembered) window.setTimeout(() => startVoice(true), 100);
 
     return () => {
@@ -385,6 +389,28 @@ export default function JarvisVoiceProvider({ children }: { children: React.Reac
     }
   }
 
+  /** PC control through the Windows Local Agent (works from the phone too). */
+  async function runComputerTool(args: Record<string, unknown>) {
+    const action = String(args.action ?? "");
+    const target = String(args.target ?? "").trim();
+    const text = String(args.text ?? "");
+    const site = (value: string) => (/^https?:\/\//i.test(value) ? value : "https://" + value.replace(/^www\./i, "www."));
+    const intents: Record<string, () => DesktopIntent | null> = {
+      open_website: () => (target ? { action: "BROWSER_NAVIGATE", target: site(target) } : null),
+      search_web: () => (target ? { action: "BROWSER_SEARCH", target } : null),
+      open_app: () => (target ? { action: "OPEN_APP", target } : null),
+      switch_to_window: () => (target ? { action: "FOCUS_WINDOW", target } : null),
+      what_is_on_screen: () => ({ action: "SCREEN_CAPTURE" }),
+      read_current_page: () => ({ action: "BROWSER_READ_PAGE", text: text || null }),
+      type_text: () => (text ? { action: "UI_TYPE_TEXT", text, target: target || null } : null),
+      go_back: () => ({ action: "BROWSER_BACK" }),
+    };
+    const intent = intents[action]?.() ?? null;
+    if (!intent) return { ok: false, message: `I need a ${action === "type_text" ? "text" : "target"} for ${action || "that"}.` };
+    const result = await executeDesktopIntent(intent).catch((error) => ({ ok: false, message: error instanceof Error ? error.message : "PC command failed." }));
+    return result;
+  }
+
   /** Carry out a voice tool call, hand the result back, and let Jarvis speak it. */
   async function runRealtimeTool(name: string, callId: string, rawArgs: string) {
     if (!callId) return;
@@ -407,6 +433,16 @@ export default function JarvisVoiceProvider({ children }: { children: React.Reac
         } else {
           output = { ok: false, error: `Unknown screen ${screen}.` };
         }
+      } else if (name === "computer") {
+        setCaption("WORKING ON YOUR PC");
+        output = await runComputerTool(args);
+      } else if (name === "google_workspace") {
+        const request = String(args.request ?? "");
+        const result = await tryExecuteGoogleWorkspaceText(request).catch(() => null);
+        output = result ?? { ok: false, message: "That doesn't look like a calendar or email action I can do. Rephrase it as add, schedule, draft or send." };
+      } else if (name === "end_conversation") {
+        output = { ok: true };
+        window.setTimeout(() => closeRealtime(true), 2500);
       } else if (name === "ask_jarvis") {
         setVoice("THINKING");
         setCaption("JARVIS CHECKING");
@@ -858,6 +894,11 @@ export default function JarvisVoiceProvider({ children }: { children: React.Reac
     setCaption("LISTENING");
   }
 
+  function realtimeUsable() {
+    if (typeof window === "undefined" || !("RTCPeerConnection" in window) || !navigator.mediaDevices?.getUserMedia) return false;
+    return Date.now() - realtimeFailedAtRef.current > REALTIME_RETRY_MS;
+  }
+
   async function handleWakeTranscript(raw: string) {
     const transcript = raw.trim();
     if (!transcript || realtimeActiveRef.current || !voiceEnabledRef.current) return;
@@ -878,6 +919,26 @@ export default function JarvisVoiceProvider({ children }: { children: React.Reac
       if (!wakeCommand || /^(?:stop|wait|hold on|quiet|cancel|never mind|nevermind)\b/i.test(wakeCommand)) {
         clearFallbackArm();
         return;
+      }
+    }
+
+    if (wakeMatch && realtimeUsable()) {
+      clearFallbackArm();
+      if (fallbackSpeakingRef.current) interruptFallbackSpeech();
+      if (/^(?:stop|wait|hold on|quiet|cancel|never mind|nevermind)\b/i.test(wakeCommand)) return;
+      try {
+        await startRealtime(wakeCommand);
+        return;
+      } catch (error) {
+        realtimeFailedAtRef.current = Date.now();
+        console.warn("[jarvis] realtime voice failed, using text path:", error);
+        setCaption("LIVE VOICE UNAVAILABLE · USING BACKUP VOICE");
+        restartWakeSoon(120);
+        if (!wakeCommand) {
+          armFallbackCommandWindow();
+          return;
+        }
+        // fall through: answer this command on the backup path
       }
     }
 
