@@ -1,5 +1,6 @@
 import { getCache } from "./runtime-cache";
 import { appendRuntimeEvent, createRuntimeEvent } from "./jarvis-runtime";
+import { notifySoon } from "./notify";
 import { estimatePnl, pointValue, sessionDay } from "./trading-session";
 import { cachedTradingRules, getTradingRules } from "./trading-rules";
 import { persistTradingTransition } from "./trading-store";
@@ -227,6 +228,26 @@ export async function ingestTradingObservation(
     await persistTradingTransition(previous, next, { trades: options.durableTrades !== false });
   } catch (error) {
     console.warn("Durable trading persistence failed", error instanceof Error ? error.message : error);
+  }
+
+  // A trade that closes keeps its id (it was OPEN before), so "closed" is a status change,
+  // not a new trade: notify once for every trade that is closed now and was not before.
+  const previouslyClosed = new Set(previous.recentTrades.filter((trade) => trade.status !== "OPEN").map((trade) => trade.id));
+  const freshClose = (closedAt: string | null) => !closedAt || Date.now() - Date.parse(closedAt) < 30 * 60_000;
+  for (const trade of next.recentTrades.filter((item) => item.status !== "OPEN" && !previouslyClosed.has(item.id) && freshClose(item.closedAt)).slice(0, 10)) {
+      const pnl = trade.realizedPnl;
+      const outcome = pnl == null ? "result not read" : pnl > 0 ? "WIN" : pnl < 0 ? "LOSS" : "BREAK-EVEN";
+      const dollars = pnl == null ? "" : ` ${signedMoney(pnl)}`;
+      notifySoon({
+        event: "trade.closed",
+        title: `${trade.symbol} ${trade.side} closed: ${outcome}${dollars}`,
+        message: `${trade.symbol} ${trade.side} ${trade.quantity ? `(${trade.quantity}) ` : ""}closed${trade.exitPrice == null ? "" : ` at ${trade.exitPrice}`}. ${outcome}${dollars}. Journal updated.`,
+        spoken: pnl == null
+          ? `Your ${trade.symbol} ${trade.side.toLowerCase()} trade closed. I could not read the result yet.`
+          : `Your ${trade.symbol} ${trade.side.toLowerCase()} trade closed. ${pnl > 0 ? "A win" : pnl < 0 ? "A loss" : "Break even"}${pnl === 0 ? "" : ` of ${Math.abs(Math.round(pnl))} dollars`}.`,
+        dedupeKey: `trade.closed:${trade.id}`,
+        priority: "high",
+      });
   }
 
   const previousIds = new Set([...previous.openTrades, ...previous.recentTrades].map((trade) => trade.id));

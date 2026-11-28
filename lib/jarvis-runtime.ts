@@ -570,6 +570,21 @@ async function writeDurableWorkforceState(state: WorkforceState): Promise<void> 
   await writeDurableSnapshot(WORKFORCE_SNAPSHOT_KEY, state, "JARVIS WORKFORCE", state.lastCycleAt ?? new Date().toISOString());
 }
 
+/** Small JSON state kept in the runtime cache and saved to Supabase (survives restarts). */
+export async function readStoredJson<T>(name: string): Promise<T | null> {
+  const cacheKey = `jarvis:runtime:json:${name}`;
+  const cached = await readValue<T>(cacheKey);
+  if (cached) return cached;
+  const durable = await readDurableSnapshot<T>(`runtime.json.${name}`);
+  if (durable) await writeValue(cacheKey, durable);
+  return durable;
+}
+
+export async function writeStoredJson<T>(name: string, value: T): Promise<void> {
+  await writeValue(`jarvis:runtime:json:${name}`, value);
+  await writeDurableSnapshot(`runtime.json.${name}`, value, "JARVIS", new Date().toISOString());
+}
+
 /** One notification sent by the JARVIS notification center (lib/notify.ts). */
 export type NotificationRecord = {
   id: string;

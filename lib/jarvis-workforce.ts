@@ -7,6 +7,8 @@ import { JARVIS_BALANCED_GOVERNANCE, JARVIS_OPERATING_DOCTRINE } from "./jarvis-
 import { infrastructureCheck, integrationsCheck, securityCheck } from "./workforce-checks";
 import { runAgentTask } from "./workforce-agents";
 import { runLeadIntake } from "./lead-intake";
+import { notifySoon } from "./notify";
+import { checkAnnieReplies } from "./annie-watch";
 import { compareClaims, freshClaims, groupsToRecheck, needsRecheck, parseCheckEvidence, recheckVerdict, type CheckGroup, type FreshChecks } from "./workforce-verify";
 import { recordApproval } from "./approvals";
 import {
@@ -321,6 +323,16 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
     evidence: ["leadgen=crashed"],
   }));
   const dealResult = intake.message;
+  if (intake.ok && intake.newLeads > 0) {
+    notifySoon({
+      event: "leads.ready",
+      title: `${intake.newLeads} new lead(s) imported`,
+      message: dealResult,
+      dedupeKey: `leads.ready:${now.slice(0, 16)}`,
+    });
+  }
+  // Annie's email replies (Gmail): a push and text to Dwight for each new message from her.
+  const annie = await checkAnnieReplies().catch((error) => ({ checked: false, newReplies: 0, note: error instanceof Error ? error.message : "check failed" }));
   agents = setAgent(agents, "DEAL_FINDER", {
     status: intake.ok ? (intake.files.length ? "DONE" : "IDLE") : "BLOCKED",
     lastRanAt: now,
@@ -332,7 +344,7 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
   tasks = updateTask(tasks, dealTaskResult.task.id, {
     status: intake.ok ? "DONE" : "BLOCKED",
     result: dealResult,
-    evidence: intake.evidence,
+    evidence: [...intake.evidence, `annie-mail=${annie.checked ? annie.note : `not checked (${annie.note})`}`],
     blockedReason: intake.ok ? null : dealResult,
   });
   await emitHandoff("LEAD GENERATOR", "SUPERVISOR", "SENTRYOPS", dealResult);
@@ -592,6 +604,14 @@ function ensureTask(tasks: AgentTask[], seed: TaskSeed) {
     definitionOfDone: seed.definitionOfDone?.trim() || defaultDefinitionOfDone(seed),
     governance,
   };
+  if (task.status === "WAITING_APPROVAL" && seed.source !== "workforce.cycle") {
+    notifySoon({
+      event: "approval.needed",
+      title: `${task.assignedTo} needs your approval`,
+      message: `${task.title}\nWhy it waits: ${governance.reason}\nApprove or deny on the Workforce page.`,
+      dedupeKey: `approval:${task.id}`,
+    });
+  }
   return { tasks: [task, ...tasks], task };
 }
 
@@ -1474,6 +1494,14 @@ async function executeQueuedTasks(tasks: AgentTask[], agents: AgentState[], now:
       evidence: [...run.evidence, ...(run.model ? [`model:${run.model}`] : [])],
       blockedReason: run.ok ? null : run.result,
     });
+    if (!run.ok) {
+      notifySoon({
+        event: "agent.failed",
+        title: `${agent.id} task failed`,
+        message: `${task.title}\n${run.result.slice(0, 300)}`,
+        dedupeKey: `agent.failed:${task.id}`,
+      });
+    }
     nextAgents = setAgent(nextAgents, agent.id, {
       status: run.ok ? "DONE" : "ERROR",
       lastRanAt: now,
