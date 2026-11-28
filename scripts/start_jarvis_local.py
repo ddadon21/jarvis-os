@@ -386,11 +386,34 @@ def start_window(title: str, command_text: str) -> subprocess.Popen:
     return subprocess.Popen(command_text, cwd=ROOT, shell=True)
 
 
+def stop_running_jarvis(env: dict[str, str]) -> None:
+    """Close the JARVIS APP / JARVIS WORKFLOWS windows (and anything still serving port 3000)."""
+    if os.name == "nt":
+        for title in ("JARVIS APP*", "JARVIS WORKFLOWS*"):
+            subprocess.run(["taskkill", "/FI", f"WINDOWTITLE eq {title}", "/T", "/F"], capture_output=True, check=False)
+        try:
+            out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, check=False).stdout
+            pids = {line.split()[-1] for line in out.splitlines() if ":3000 " in line and "LISTENING" in line}
+            for pid in pids:
+                if pid.isdigit() and pid != "0":
+                    subprocess.run(["taskkill", "/PID", pid, "/T", "/F"], capture_output=True, check=False)
+        except OSError:
+            pass
+    else:
+        subprocess.run(["pkill", "-f", "next start"], check=False)
+        subprocess.run(["pkill", "-f", "next-server"], check=False)
+    for _ in range(20):
+        if fetch_health(env) is None:
+            return
+        time.sleep(1)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Start JARVIS local development.")
     parser.add_argument("--install", action="store_true", help="Run npm install even if node_modules exists.")
     parser.add_argument("--dev", action="store_true", help="Development mode (live code reload, much slower).")
     parser.add_argument("--rebuild", action="store_true", help="Rebuild the production version even if nothing changed.")
+    parser.add_argument("--restart", action="store_true", help="Stop the running JARVIS first, then start it again (loads new code).")
     parser.add_argument("--no-workflow-ui", action="store_true", help="Do not launch the Workflow inspector.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open JARVIS Core automatically.")
     parser.add_argument("--status", action="store_true", help="Only print the status of an already running JARVIS.")
@@ -478,9 +501,13 @@ def main() -> int:
 
     env = read_env(ENV_FILE)
     if fetch_health(env) is not None:
+        stale = not args.dev and (not BUILD_STAMP.exists() or BUILD_STAMP.read_text(encoding="utf-8").strip() != build_fingerprint(env))
+        if args.restart or stale:
+            print("\nJARVIS is running " + ("old code: restarting it with the new version..." if stale else "- restarting it..."))
+            stop_running_jarvis(env)
+    if fetch_health(env) is not None:
         print("\nJARVIS is already running on localhost:3000. Not starting a second copy.")
-        print("To load new code: close the two windows titled JARVIS APP and JARVIS WORKFLOWS,")
-        print("then run this again.")
+        print("To restart it: python scripts\\start_jarvis_local.py --restart")
         print_health(fetch_health(env))
         if not args.no_browser:
             webbrowser.open("http://localhost:3000/home")
