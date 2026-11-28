@@ -90,6 +90,12 @@ export async function notify(input: NotifyInput, now = new Date()): Promise<Noti
   const senders: Record<NotifyChannel, (input: NotifyInput) => Promise<ChannelOutcome>> = { push: sendPush, email: sendEmail, sms: sendSms, call: sendCall };
   const outcomes = await Promise.all(channels.map((channel) =>
     senders[channel](input).catch((error): ChannelOutcome => ({ channel, ok: false, detail: error instanceof Error ? error.message.slice(0, 200) : "failed" }))));
+  // A text or call that Twilio refuses (e.g. trial account, no number yet) still reaches Dwight as a push.
+  const failedPhone = outcomes.filter((item) => (item.channel === "sms" || item.channel === "call") && !item.ok);
+  if (failedPhone.length && !channels.includes("push") && ready.push) {
+    outcomes.push(await sendPush(input).catch((error): ChannelOutcome => ({ channel: "push", ok: false, detail: error instanceof Error ? error.message.slice(0, 200) : "failed" })));
+    outcomes.push({ channel: failedPhone[0].channel, ok: true, detail: "Twilio refused it: sent as push instead" });
+  }
   if (quiet && wanted.includes("call")) outcomes.push({ channel: "call", ok: true, detail: "quiet hours: sent as push instead" });
   for (const channel of fellBack) outcomes.push({ channel, ok: true, detail: "not set up yet: sent as push instead" });
 
