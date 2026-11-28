@@ -19,7 +19,9 @@ import {
   X,
 } from "lucide-react";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState, type ReactNode } from "react";
+import JarvisOverlay from "./jarvis-overlay";
+import fl from "./floating.module.css";
 import { createPortal } from "react-dom";
 import { getSupabaseBrowserClient } from "../lib/supabase-browser";
 import { writeObsidianNote } from "../lib/obsidian-bridge-client";
@@ -806,10 +808,23 @@ async function migrateLocalImagesToCloud(
   }
 }
 
+export type AccountPanel = "calendar" | "journal" | "edit" | null;
+
 export default function TradingAccountManager({
   onAccountChange,
+  floating = false,
+  panel = null,
+  onPanelClose,
+  calendarExtra,
+  payoutLabel,
 }: {
   onAccountChange?: (account: TradingAccountView | null) => void;
+  /** Floating Work stage: compact account line on screen; calendar, journal and edit open as overlays. */
+  floating?: boolean;
+  panel?: AccountPanel;
+  onPanelClose?: () => void;
+  calendarExtra?: ReactNode;
+  payoutLabel?: string;
 }) {
   const [accounts, setAccounts] = useState<TradingAccount[]>([defaultAccount]);
   const [selectedId, setSelectedId] = useState(defaultAccount.id);
@@ -1524,9 +1539,7 @@ export default function TradingAccountManager({
     cloudStatus === "ERROR" ? "SYNC ERROR" :
     "LOCAL ONLY";
 
-  return (
-    <section className="trading-account-system">
-      <article className="trading-card trading-account-overview">
+  const cloudBar = (
         <div className="trading-cloud-bar">
           <div className={`trading-cloud-state is-${cloudStatus.toLowerCase()}`}>
             {cloudStatus === "SYNCED" || cloudStatus === "SYNCING" ? <Cloud size={13} /> : <CloudOff size={13} />}
@@ -1563,13 +1576,8 @@ export default function TradingAccountManager({
             </form>
           )}
         </div>
-
-        <div className="trading-account-toolbar">
-          <div>
-            <span className="trading-account-kicker">ACCOUNT DETAILS</span>
-            <strong>{account.label}</strong>
-            <small>{account.firm} · {account.stage} · CYCLE {account.cycle}</small>
-          </div>
+  );
+  const accountActions = (
           <div className="trading-account-actions">
             <select
               value={account.id}
@@ -1589,46 +1597,8 @@ export default function TradingAccountManager({
               <Trash2 size={13} />
             </button>
           </div>
-        </div>
-
-        <div className="trading-account-stats">
-          <div><span>START</span><b>{money(account.startBalance)}</b></div>
-          <div><span>CURRENT BALANCE</span><b>{money(account.currentBalance)}</b></div>
-          <div><span>LOSS LIMIT / MLL</span><b>{money(account.lossLimit)}</b></div>
-          <div>
-            <span>{account.stage === "EVAL" ? "PASS TARGET" : "BUFFER TARGET"}</span>
-            <b>{money(targetBalance)}</b>
-          </div>
-          <div><span>{account.stage === "EVAL" ? "REMAINING" : "BUFFER LEFT"}</span><b>{money(remaining)}</b></div>
-        </div>
-
-        <div className="trading-account-progress">
-          <div className="progress-labels">
-            <span><em>MLL</em>{money(account.lossLimit)}</span>
-            <strong>{accountGoal}</strong>
-            <span className="align-right"><em>TARGET</em>{money(targetBalance)}</span>
-          </div>
-          <div className="account-progress-track" aria-label={accountGoal}>
-            <span className="account-progress-danger" />
-            <span className="account-progress-fill" style={{ width: `${progress}%` }} />
-            <span className="account-progress-marker" style={{ left: `${progress}%` }} />
-          </div>
-          <div className="progress-foot">
-            <span>HEADROOM <b>{money(Math.max(0, account.currentBalance - account.lossLimit))}</b></span>
-            <span>BALANCE <b>{money(account.currentBalance)}</b></span>
-            <span>REMAINING <b>{money(remaining)}</b></span>
-          </div>
-        </div>
-
-        {account.stage === "FUNDED" ? (
-          <div className="funded-days-progress">
-            <div><span>QUALIFYING DAYS · {money(account.minimumQualifyingPnl)} MIN</span><b>{qualifyingDays} / {account.requiredTradingDays}</b></div>
-            <div className="funded-days-track"><span style={{ width: `${dayProgress}%` }} /></div>
-          </div>
-        ) : null}
-      </article>
-
-      <div className="trading-account-grid">
+  );
+  const calendarCard = (
         <article className="trading-card trading-calendar-card">
           <div className="trading-card-head trading-calendar-head">
             <span><CalendarDays size={13} /> TRADING CALENDAR</span>
@@ -1692,8 +1662,8 @@ export default function TradingAccountManager({
             <span>TRACKED DAYS <b>{tradingDays}</b></span>
           </div>
         </article>
-
-        <div className="trading-account-side">
+  );
+  const inputCard = (
           <article className="trading-card account-input-card">
             <div className="trading-card-head">
               <span>ACCOUNT INPUT</span>
@@ -1728,7 +1698,8 @@ export default function TradingAccountManager({
                 : "Local cache is active. Connect JARVIS Cloud above once and this account, calendar, notes and future trade images persist across deployments and devices."}
             </p>
           </article>
-
+  );
+  const journalCard = (
           <article className="trading-card day-journal-card">
             <div className="trading-card-head">
               <span><NotebookPen size={13} /> DAY JOURNAL</span>
@@ -1818,9 +1789,9 @@ export default function TradingAccountManager({
             <button type="button" className="journal-save" onClick={saveJournal}>SAVE DAY</button>
             {selectedEntry?.hasImage && imageItems.length === 0 ? <small className="journal-image-state">Trade images are recorded for this day and will load when storage is available.</small> : null}
           </article>
-        </div>
-      </div>
-
+  );
+  const lightbox = (
+    <>
       {activeImage && typeof document !== "undefined" ? createPortal(
         <div
           className="trading-image-lightbox"
@@ -1867,6 +1838,121 @@ export default function TradingAccountManager({
         </div>,
         document.body,
       ) : null}
+    </>
+  );
+
+  if (floating) {
+    const progressPct = Math.max(0, Math.min(100, progress));
+    return (
+      <>
+        <div className={fl.account}>
+          <div className={fl.accountTop}>
+            <select className={fl.accountSelect} value={account.id} onChange={(event) => setSelectedId(event.target.value)} aria-label="Choose trading account">
+              {accounts.map((item) => (
+                <option key={item.id} value={item.id}>{item.label} · {item.stage}</option>
+              ))}
+            </select>
+            <span className={fl.accountStat}>BALANCE<b>{money(account.currentBalance)}</b></span>
+            <span className={fl.accountStat}>{account.stage === "EVAL" ? "TO PASS" : "BUFFER LEFT"}<b>{money(remaining)}</b></span>
+            <span className={fl.accountStat}>HEADROOM<b>{money(Math.max(0, account.currentBalance - account.lossLimit))}</b></span>
+          </div>
+          <div className={fl.track} aria-label={accountGoal}>
+            <span className={fl.trackFill} style={{ width: `${progressPct}%` }} />
+            <span className={fl.trackMark} style={{ left: `${progressPct}%` }} />
+          </div>
+          <div className={fl.trackEnds}>
+            <span>LOSS LIMIT {money(account.lossLimit)}</span>
+            <span>{account.stage === "EVAL" ? "PASS" : "BUFFER"} {money(targetBalance)}</span>
+          </div>
+        </div>
+
+        <JarvisOverlay
+          open={panel === "calendar"}
+          title="TRADING CALENDAR"
+          subtitle={`${account.label} · ${account.stage}${payoutLabel ? ` · ${payoutLabel}` : ""}`}
+          onClose={() => onPanelClose?.()}
+        >
+          <div className="trading-account-system">{calendarCard}</div>
+          {calendarExtra ? <div style={{ marginTop: 22 }}>{calendarExtra}</div> : null}
+        </JarvisOverlay>
+
+        <JarvisOverlay open={panel === "journal"} title="REVIEW TRADE" subtitle="Day journal: how it went, what to keep, what to fix" onClose={() => onPanelClose?.()}>
+          <div className="trading-account-system">{journalCard}</div>
+        </JarvisOverlay>
+
+        <JarvisOverlay open={panel === "edit"} title="EDIT ACCOUNT" subtitle={`${account.firm} · ${account.label}`} onClose={() => onPanelClose?.()}>
+          <div className="trading-account-system">
+            <div className="trading-card" style={{ marginBottom: 14 }}>{cloudBar}{accountActions}</div>
+            {inputCard}
+          </div>
+        </JarvisOverlay>
+        {lightbox}
+      </>
+    );
+  }
+
+  return (
+    <section className="trading-account-system">
+      <article className="trading-card trading-account-overview">
+        {cloudBar}
+
+        <div className="trading-account-toolbar">
+          <div>
+            <span className="trading-account-kicker">ACCOUNT DETAILS</span>
+            <strong>{account.label}</strong>
+            <small>{account.firm} · {account.stage} · CYCLE {account.cycle}</small>
+          </div>
+          {accountActions}
+        </div>
+
+        <div className="trading-account-stats">
+          <div><span>START</span><b>{money(account.startBalance)}</b></div>
+          <div><span>CURRENT BALANCE</span><b>{money(account.currentBalance)}</b></div>
+          <div><span>LOSS LIMIT / MLL</span><b>{money(account.lossLimit)}</b></div>
+          <div>
+            <span>{account.stage === "EVAL" ? "PASS TARGET" : "BUFFER TARGET"}</span>
+            <b>{money(targetBalance)}</b>
+          </div>
+          <div><span>{account.stage === "EVAL" ? "REMAINING" : "BUFFER LEFT"}</span><b>{money(remaining)}</b></div>
+        </div>
+
+        <div className="trading-account-progress">
+          <div className="progress-labels">
+            <span><em>MLL</em>{money(account.lossLimit)}</span>
+            <strong>{accountGoal}</strong>
+            <span className="align-right"><em>TARGET</em>{money(targetBalance)}</span>
+          </div>
+          <div className="account-progress-track" aria-label={accountGoal}>
+            <span className="account-progress-danger" />
+            <span className="account-progress-fill" style={{ width: `${progress}%` }} />
+            <span className="account-progress-marker" style={{ left: `${progress}%` }} />
+          </div>
+          <div className="progress-foot">
+            <span>HEADROOM <b>{money(Math.max(0, account.currentBalance - account.lossLimit))}</b></span>
+            <span>BALANCE <b>{money(account.currentBalance)}</b></span>
+            <span>REMAINING <b>{money(remaining)}</b></span>
+          </div>
+        </div>
+
+        {account.stage === "FUNDED" ? (
+          <div className="funded-days-progress">
+            <div><span>QUALIFYING DAYS · {money(account.minimumQualifyingPnl)} MIN</span><b>{qualifyingDays} / {account.requiredTradingDays}</b></div>
+            <div className="funded-days-track"><span style={{ width: `${dayProgress}%` }} /></div>
+          </div>
+        ) : null}
+      </article>
+
+      <div className="trading-account-grid">
+        {calendarCard}
+
+        <div className="trading-account-side">
+          {inputCard}
+
+          {journalCard}
+        </div>
+      </div>
+
+      {lightbox}
     </section>
   );
 }

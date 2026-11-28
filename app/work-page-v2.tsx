@@ -20,6 +20,8 @@ import LifeCockpit, { LifeProgress } from "./life-cockpit";
 import lifeStyles from "./life-cockpit.module.css";
 import { useJarvisVoice } from "./jarvis-voice";
 import WorkforcePanel from "./workforce-panel";
+import JarvisDock from "./jarvis-dock";
+import fl from "./floating.module.css";
 import {
   ChatMessage,
   Domain,
@@ -126,6 +128,8 @@ type StreamMeta = {
 
 const StableFinanceCockpit = memo(FinanceCockpitV2);
 const StableTradingCockpit = memo(TradingCockpit);
+/** Domains already on the new floating stage (the rest keep the classic layout until redone). */
+const FLOATING_DOMAINS: string[] = ["TRADING"];
 const StableLifeCockpit = memo(LifeCockpit);
 const StableWorkforcePanel = memo(WorkforcePanel);
 const StableObsidianBridgePanel = memo(ObsidianBridgePanel);
@@ -269,6 +273,12 @@ export default function WorkV2() {
   const SectorIcon = currentSector.icon;
   const jarvisVisualState = busy ? "THINKING" : voiceEnabled ? voiceState : "STANDBY";
   const runtimeEvents = systemStatus?.events ?? [];
+  const tradingGoals = useMemo(() => (
+    <section>
+      <h3 style={{ margin: "0 0 10px", fontSize: 10, letterSpacing: ".24em", color: "#8b8f96", fontWeight: 400 }}>GOAL READINESS</h3>
+      <DomainGoals domain="TRADING" events={runtimeEvents} />
+    </section>
+  ), [runtimeEvents]);
   const systemMode = systemStatus?.online ? systemStatus.mode : "STARTING";
   const assistantState = assistantPulse ?? systemStatus?.assistant ?? null;
 
@@ -427,6 +437,29 @@ export default function WorkV2() {
         <div className="company-zone"><div><div className="company">HIMIE JOHNSON VENTURES</div><div className="micro company-micro">DWIGHT // FOUNDER & OPERATOR</div></div><div className="brand-mark"><BriefcaseBusiness size={18} /></div></div>
       </header>
 
+      {FLOATING_DOMAINS.includes(domain) ? (
+        <section className={fl.stage}>
+          <div className={fl.orbBackdrop} aria-hidden="true"><JarvisPresence state={jarvisVisualState} variant="hero" label="" /></div>
+          <nav className={fl.tabs} aria-label="JARVIS domain navigation">
+            {sectors.map(({ id, title }) => (
+              <button key={id} type="button" className={`${fl.tab} ${domain === id ? fl.tabActive : ""}`} aria-current={domain === id ? "page" : undefined} onClick={() => setDomain(id)}>
+                {title}
+              </button>
+            ))}
+          </nav>
+          <div className={fl.content}>
+            <StableTradingCockpit floating calendarExtra={tradingGoals} />
+            <form className="command-box" style={{ margin: "8px auto 0" }} onSubmit={sendMessage}>
+              <button type="button" className={voiceEnabled ? "command-mic active" : "command-mic"} aria-label={voiceEnabled ? "Turn Jarvis voice off" : "Start Jarvis voice"} onClick={toggleVoice}>
+                <Mic size={18} />
+              </button>
+              <input value={input} onChange={(event) => setInput(event.target.value)} placeholder={voiceEnabled ? `${voiceState} · ${caption}` : "Ask Jarvis about your trading..."} autoComplete="off" />
+              <button type="submit" aria-label="Send" disabled={busy}><Send size={17} /></button>
+            </form>
+          </div>
+          <JarvisDock events={runtimeEvents} />
+        </section>
+      ) : (
       <section className="workspace">
         <div className="workspace-memo">
           <strong>FOCUS</strong>
@@ -530,6 +563,7 @@ export default function WorkV2() {
           </Panel>
         </aside>
       </section>
+      )}
     </main>
   );
 }
