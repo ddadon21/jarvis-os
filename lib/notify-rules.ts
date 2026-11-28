@@ -11,6 +11,8 @@ export type NotifyEvent =
   | "annie.replied"
   | "approval.needed"
   | "agent.failed"
+  | "system.incident"
+  | "meeting.soon"
   | "test";
 
 export type NotifyInput = {
@@ -21,6 +23,8 @@ export type NotifyInput = {
   spoken?: string;
   /** Same key within the dedupe window is sent once. */
   dedupeKey?: string;
+  /** Override the dedupe window (ms), e.g. an ongoing incident only re-alerts every few hours. */
+  dedupeMs?: number;
   url?: string;
   priority?: "low" | "default" | "high" | "urgent";
   /** Force these channels instead of the event's routing (used by the test). */
@@ -29,15 +33,20 @@ export type NotifyInput = {
 
 export type ChannelOutcome = { channel: NotifyChannel; ok: boolean; detail: string };
 
+// Dwight (Nov 28): only trades, leads, meetings, Ms. Annie, or something broken.
+// Routine approvals and single task failures stay silent (failures roll up into system.incident).
 const DEFAULT_ROUTES: Record<NotifyEvent, NotifyChannel[]> = {
   "trade.closed": ["push", "call"],
   "trade.breakeven_hint": ["push"],
   "leads.ready": ["push"],
   "annie.replied": ["push", "sms"],
-  "approval.needed": ["push"],
-  "agent.failed": ["push"],
+  "meeting.soon": ["push"],
+  "system.incident": ["push"],
+  "approval.needed": [],
+  "agent.failed": [],
   test: ["push", "email", "sms", "call"],
 };
+export const INCIDENT_REPEAT_MS = 6 * 60 * 60_000;
 export const DEDUPE_MS = 10 * 60_000;
 export const LOG_KEEP = 200;
 
@@ -49,6 +58,7 @@ export function env(name: string) {
 /** Channels for an event: JARVIS_NOTIFY_TRADE_CLOSED="push,call" overrides the default. */
 export function routeFor(event: NotifyEvent): NotifyChannel[] {
   const override = env(`JARVIS_NOTIFY_${event.replace(/\./g, "_").toUpperCase()}`);
+  if (override && /^(off|none)$/i.test(override)) return [];
   const list = override ? override.split(",").map((item) => item.trim().toLowerCase()) : DEFAULT_ROUTES[event];
   return list.filter((item): item is NotifyChannel => ["push", "email", "sms", "call"].includes(item));
 }

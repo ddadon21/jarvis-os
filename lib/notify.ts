@@ -76,12 +76,16 @@ export async function notify(input: NotifyInput, now = new Date()): Promise<Noti
   const at = now.toISOString();
   const log = await getNotificationLog();
   const key = input.dedupeKey ?? `${input.event}:${input.title}`;
-  const recent = log.find((item) => item.key === key && now.getTime() - Date.parse(item.at) < DEDUPE_MS);
+  const recent = log.find((item) => item.key === key && now.getTime() - Date.parse(item.at) < (input.dedupeMs ?? DEDUPE_MS));
   if (recent && input.event !== "test") {
     return { ...recent, outcomes: [{ channel: "push", ok: true, detail: "duplicate suppressed" }] };
   }
 
   const wanted = input.channels ?? routeFor(input.event);
+  if (!wanted.length) {
+    // Muted by routing (e.g. routine approvals): nothing sent, nothing logged.
+    return { id: crypto.randomUUID(), key, at, event: input.event, title: input.title, message: input.message.slice(0, 600), outcomes: [] };
+  }
   const quiet = inQuietHours(now);
   // Calls become pushes in quiet hours; any channel that isn't set up yet (e.g. no Twilio) falls back to push.
   const ready = notifyConfig();

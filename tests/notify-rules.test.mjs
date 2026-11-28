@@ -31,3 +31,14 @@ test('quiet hours midnight to 6 AM', () => {
   assert.equal(inQuietHours(at('2026-11-28T11:30:00Z'), '0-6', 'America/New_York'), false);  // 6:30 AM ET
   assert.equal(inQuietHours(at('2026-11-28T04:30:00Z'), '0-6', 'America/New_York'), false);  // 11:30 PM ET
 });
+
+test('only trades, leads, meetings, Annie and real breakage notify by default', () => {
+  assert.deepEqual(routeFor('approval.needed'), []);
+  assert.deepEqual(routeFor('agent.failed'), []);
+  assert.deepEqual(routeFor('system.incident'), ['push']);
+  assert.deepEqual(routeFor('meeting.soon'), ['push']);
+  assert.deepEqual(routeFor('leads.ready'), ['push']);
+  process.env.JARVIS_NOTIFY_TRADE_CLOSED = 'off';
+  try { assert.deepEqual(routeFor('trade.closed'), []); }
+  finally { delete process.env.JARVIS_NOTIFY_TRADE_CLOSED; }
+});

@@ -9,6 +9,7 @@ import { runAgentTask } from "./workforce-agents";
 import { setupItems, supervisorIncidents } from "./incident-rules";
 import { runLeadIntake } from "./lead-intake";
 import { notifySoon } from "./notify";
+import { INCIDENT_REPEAT_MS } from "./notify-rules";
 import { checkAnnieReplies } from "./annie-watch";
 import { compareClaims, freshClaims, groupsToRecheck, needsRecheck, parseCheckEvidence, recheckVerdict, type CheckGroup, type FreshChecks } from "./workforce-verify";
 import { recordApproval } from "./approvals";
@@ -388,11 +389,12 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
   const supervisorSummary = `${qa.summary} ${systemSummary}`;
   if (supervisorErrored) {
     notifySoon({
-      event: "agent.failed",
-      title: "Supervisor INCIDENT",
+      event: "system.incident",
+      title: "Jarvis: something broke",
       message: incidents.join("\n").slice(0, 600),
       priority: "high",
       dedupeKey: `supervisor.incident:${incidents.join("|").slice(0, 200)}`,
+      dedupeMs: INCIDENT_REPEAT_MS,
     });
   }
   tasks = updateTask(tasks, supervisorTaskResult.task.id, {
