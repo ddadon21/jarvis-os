@@ -175,7 +175,7 @@ export default function WorkV2() {
   function hydrateFromState() {
     const saved = loadJarvisState();
     // Life now lives in the JARVIS environment (/home?mode=life); this page keeps the other domains.
-    setDomain(saved.activeDomain === "LIFE" ? "TRADING" : saved.activeDomain);
+    setDomain(saved.activeDomain === "LIFE" || saved.activeDomain === "FINANCE" ? "TRADING" : saved.activeDomain);
     setMessages(saved.messages);
     setMemories(saved.memories);
     setGoals(saved.goals);
@@ -187,7 +187,7 @@ export default function WorkV2() {
     // ?domain=TRADING (voice "open trading", links) wins over the saved domain.
     const fromUrl = (value: string | null) => {
       const next = (value ?? "").toUpperCase();
-      if (next === "LIFE") { window.location.replace("/home?mode=life"); return; }
+      if (next === "LIFE" || next === "FINANCE") { window.location.replace(`/home?mode=${next.toLowerCase()}`); return; }
       if (["TRADING", "FINANCE", "SENTRYOPS", "LIFE", "CORE"].includes(next)) setDomain(next as Domain);
     };
     fromUrl(new URLSearchParams(window.location.search).get("domain"));
@@ -516,7 +516,7 @@ export default function WorkV2() {
                 type="button"
                 className={domain === id ? "active" : ""}
                 aria-current={domain === id ? "page" : undefined}
-                onClick={() => (id === "LIFE" ? window.location.assign("/home?mode=life") : setDomain(id))}
+                onClick={() => (id === "LIFE" || id === "FINANCE" ? window.location.assign(`/home?mode=${id.toLowerCase()}`) : setDomain(id))}
               >
                 <Icon size={15} aria-hidden="true" /> <span>{title}</span>
               </button>

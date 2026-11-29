@@ -1,0 +1,97 @@
+/* FINANCE mode — same room and type as Life/Trading; numbers first, lines not cards. */
+.neg { color: #e0323c !important; }
+.muted { color: #6f737a !important; font-weight: 600 !important; font-size: 12px !important; letter-spacing: 0.18em; }
+
+/* Truth tag: tiny, never louder than the number it qualifies. */
+.truth { display: inline-flex; align-items: center; gap: 6px; font-size: 8px; letter-spacing: 0.22em; color: #8b8f96; white-space: nowrap; }
+.truth i { width: 5px; height: 5px; border-radius: 50%; background: #6f737a; }
+.truth_LIVE i { background: #39d98a; box-shadow: 0 0 6px rgba(57, 217, 138, 0.8); }
+.truth_STALE i, .truth_MANUAL i { background: #e0a040; }
+.truth_STALE, .truth_MANUAL { color: #b99a6a; }
+
+/* ───────── OVERVIEW ───────── */
+.overview { width: min(820px, 100%); margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: clamp(26px, 4.6vh, 44px); text-align: center; }
+.heroHead { display: flex; align-items: center; gap: 16px; }
+.hero { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.hero > strong { font-size: clamp(40px, 6vw, 68px); font-weight: 700; letter-spacing: -0.01em; color: #f4f4f4; font-variant-numeric: tabular-nums; line-height: 1; }
+.goalTrack { width: min(560px, 100%); }
+.track { position: relative; height: 2px; background: rgba(255, 255, 255, 0.09); border-radius: 2px; }
+.track i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #7a1d24, #e0323c); box-shadow: 0 0 10px rgba(224, 50, 60, 0.6); border-radius: 2px; }
+.track b { position: absolute; top: 50%; width: 9px; height: 9px; margin-left: -4.5px; transform: translateY(-50%); border-radius: 50%; background: #f2f2f2; box-shadow: 0 0 10px rgba(224, 50, 60, 0.9); }
+.trackLegend { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 10px; letter-spacing: 0.16em; color: #9a9ea4; font-variant-numeric: tabular-nums; }
+.trackLegend span:last-child { color: #e8e9eb; }
+.fresh { font-size: 9px; letter-spacing: 0.2em; color: #6f737a; text-transform: uppercase; }
+
+.secondary { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 24px; margin: 0; text-align: left; }
+.secondary div { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+.secondary dt { font-size: 8.5px; letter-spacing: 0.26em; color: #74787f; }
+.secondary dd { margin: 0; font-size: 18px; font-weight: 700; color: #f2f2f2; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.secondary small { font-size: 9.5px; color: #6f737a; letter-spacing: 0.04em; }
+
+.trend { width: 100%; text-align: left; }
+.trendHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-bottom: 8px; }
+.spark { width: 100%; height: 90px; display: block; }
+.sparkLine { fill: none; stroke: #e0323c; stroke-width: 1.6; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 4px rgba(224, 50, 60, 0.6)); }
+.sparkZero { stroke: rgba(255, 255, 255, 0.1); stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.sparkDot { fill: #f2f2f2; }
+
+.nextMove { width: 100%; text-align: left; border-left: 1px solid rgba(224, 50, 60, 0.55); padding-left: 18px; }
+.nextMove strong { display: block; margin: 10px 0 8px; font-size: clamp(15px, 1.5vw, 19px); line-height: 1.45; color: #f4f4f4; font-weight: 600; }
+.moveLinks { display: flex; flex-wrap: wrap; gap: 0 22px; }
+
+/* ───────── ACCOUNTS / DEBT / GOALS rows ───────── */
+.account, .debt, .goal {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 18px; width: 100%;
+  padding: 13px 2px; background: none; border: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); text-align: left; cursor: pointer;
+  font: inherit; color: inherit; transition: background 0.18s ease, padding 0.18s ease;
+}
+.account:hover, .debt:hover, .goal:hover { background: rgba(255, 255, 255, 0.025); padding-left: 8px; }
+.goal { grid-template-columns: minmax(0, 1fr) auto; }
+.rowBar { grid-column: 1 / -1; }
+.accountAlert .accountId strong { color: #ff8a90; }
+.accountId { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.accountId small { font-size: 8.5px; letter-spacing: 0.22em; color: #6f737a; }
+.accountId strong { font-size: 13px; font-weight: 500; color: #eceef0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.accountValue { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.accountValue b { font-size: 14px; font-weight: 700; color: #f2f2f2; font-variant-numeric: tabular-nums; }
+.accountValue small { font-size: 9.5px; color: #74787f; text-align: right; max-width: 260px; }
+
+.debt { grid-template-columns: minmax(0, 1fr) auto; }
+.debtFacts { display: grid; grid-template-columns: repeat(4, minmax(64px, auto)); gap: 14px; font-size: 12px; color: #e2e4e7; font-variant-numeric: tabular-nums; }
+.debtFacts small { display: block; font-size: 8px; letter-spacing: 0.22em; color: #6f737a; margin-bottom: 3px; }
+
+.creditGrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(20px, 5vw, 60px); }
+.big { font-size: 30px; font-weight: 700; color: #f2f2f2; font-variant-numeric: tabular-nums; }
+.bigMuted { font-size: 15px; font-weight: 600; letter-spacing: 0.22em; color: #8b8f96; margin: 4px 0 6px; }
+
+/* ───────── PLAN ───────── */
+.move { display: flex; flex-direction: column; gap: 10px; border-left: 1px solid rgba(224, 50, 60, 0.55); padding-left: 18px; }
+.move strong { font-size: clamp(17px, 1.8vw, 22px); line-height: 1.4; font-weight: 600; color: #f4f4f4; }
+.move p { margin: 0; font-size: 12px; line-height: 1.65; color: #b2b5ba; }
+.move p b { display: inline-block; min-width: 72px; font-size: 8.5px; letter-spacing: 0.24em; color: #74787f; font-weight: 600; }
+.moveSecondary { border-left-color: rgba(255, 255, 255, 0.14); }
+.moveSecondary strong { font-size: 15px; color: #d6d8db; }
+.evidence { margin: 8px 0 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 7px; font-size: 11px; line-height: 1.55; color: #a3a7ad; }
+.roadmap { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
+.roadmap li { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 4px 16px; padding: 11px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+.roadmap b { font-size: 9.5px; letter-spacing: 0.24em; color: #6f737a; }
+.roadmap span { font-size: 11.5px; line-height: 1.55; color: #9a9ea4; }
+.roadmap small { grid-column: 2; font-size: 10px; color: #6f737a; line-height: 1.5; }
+.stageNow b { color: #e0323c; }
+.stageNow span { color: #eceef0; }
+.sheetTitle { font-size: 16px; line-height: 1.45; color: #f4f4f4; }
+.select { background: transparent; border: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.14); color: #eceef0; padding: 6px 0; font: inherit; font-size: 12px; color-scheme: dark; outline: 0; }
+.select option { background: #0a0a0c; }
+
+/* ───────── PHONE ───────── */
+@media (max-width: 760px) {
+  .secondary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .creditGrid { grid-template-columns: minmax(0, 1fr); }
+  .debt { grid-template-columns: minmax(0, 1fr); }
+  .debtFacts { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .account { grid-template-columns: minmax(0, 1fr) auto; }
+  .account > .truth { display: none; }
+  .roadmap li { grid-template-columns: minmax(0, 1fr); }
+  .roadmap small { grid-column: 1; }
+}
+@media (pointer: coarse) { .select { font-size: 16px; } }
