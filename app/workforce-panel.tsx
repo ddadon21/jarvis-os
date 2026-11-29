@@ -59,7 +59,7 @@ type WorkforcePayload = {
 const agentLabels: Record<string, string> = {
   SUPERVISOR: "SUPERVISOR",
   TRADING_OBSERVER: "TRADING OBSERVER",
-  DEAL_FINDER: "DEAL FINDER",
+  DEAL_FINDER: "LEAD GENERATOR",
 };
 
 export default function WorkforcePanel() {

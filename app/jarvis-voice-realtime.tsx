@@ -37,7 +37,7 @@ const VOICE_SCREEN_ROUTES: Record<string, string> = {
   work: "/work",
   trading: "/home?mode=trading",
   finance: "/home?mode=finance",
-  "real-estate": "/work?domain=SENTRYOPS",
+  "real-estate": "/home?mode=realestate",
   life: "/home?mode=life",
   workforce: "/workforce",
   learning: "/learning",

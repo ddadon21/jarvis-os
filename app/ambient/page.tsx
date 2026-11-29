@@ -8,6 +8,7 @@ import JarvisLocalClock from "../jarvis-local-clock";
 import TradingCockpit from "../trading-cockpit";
 import LifeMode from "../life-mode";
 import FinanceMode from "../finance-mode";
+import RealEstateMode from "../real-estate-mode";
 import DomainGoals from "../domain-goals";
 import JarvisDock from "../jarvis-dock";
 import AskJarvis from "../ask-jarvis";
@@ -19,13 +20,13 @@ import fl from "../floating.module.css";
 import styles from "./modes.module.css";
 import "./ambient.css";
 
-type Mode = "home" | "trading" | "life" | "finance";
+type Mode = "home" | "trading" | "life" | "finance" | "realestate";
 type RuntimeEvent = { id: string; summary: string; domain: string; importance?: string };
 
 function modeFromUrl(): Mode {
   if (typeof window === "undefined") return "home";
   const mode = new URLSearchParams(window.location.search).get("mode");
-  return mode === "trading" || mode === "life" || mode === "finance" ? mode : "home";
+  return mode === "trading" || mode === "life" || mode === "finance" || mode === "realestate" ? mode : "home";
 }
 
 /**
@@ -88,7 +89,7 @@ export default function AmbientPage() {
 
       <div className={`${styles.modeMark} ${styles.modeMarkOn}`}>
         <button type="button" className={styles.modeButton} onClick={() => setNavOpen((open) => !open)} aria-expanded={navOpen} aria-haspopup="menu">
-          <i /> JARVIS <b>{mode === "home" ? "" : mode.toUpperCase()}</b>
+          <i /> JARVIS <b>{mode === "home" ? "" : mode === "realestate" ? "REAL ESTATE" : mode.toUpperCase()}</b>
         </button>
         {navOpen ? (
           <div className={styles.modeMenu} role="menu">
@@ -97,6 +98,7 @@ export default function AmbientPage() {
             <button type="button" role="menuitem" onClick={() => router.push("/work")}>WORK</button>
             <button type="button" role="menuitem" className={mode === "finance" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("finance"); }}>FINANCE</button>
             <button type="button" role="menuitem" className={mode === "life" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("life"); }}>LIFE</button>
+            <button type="button" role="menuitem" className={mode === "realestate" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("realestate"); }}>REAL ESTATE</button>
           </div>
         ) : null}
       </div>
@@ -107,7 +109,7 @@ export default function AmbientPage() {
       </div>
 
       <section className="ambient-center" aria-live="polite">
-        <div className={`${styles.orbStage} ${active ? styles.orbStageActive : ""} ${mode === "life" || mode === "finance" ? styles.orbStageLife : ""}`}>
+        <div className={`${styles.orbStage} ${active ? styles.orbStageActive : ""} ${mode === "life" || mode === "finance" || mode === "realestate" ? styles.orbStageLife : ""}`}>
           <div className="jarvis-ambient-presence">
             <JarvisPresence state={voiceState} variant="hero" label="JARVIS" />
           </div>
@@ -131,6 +133,10 @@ export default function AmbientPage() {
         ) : mode === "finance" ? (
           <div className={fl.palette} style={{ position: "absolute", inset: 0 }}>
             <FinanceMode />
+          </div>
+        ) : mode === "realestate" ? (
+          <div className={fl.palette} style={{ position: "absolute", inset: 0 }}>
+            <RealEstateMode workforce={workforce} />
           </div>
         ) : null}
       </div>

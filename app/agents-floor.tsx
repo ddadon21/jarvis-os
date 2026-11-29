@@ -164,7 +164,7 @@ type FloorLayout = {
   rooms: Record<string, Room>;
 };
 
-// Three agents: Supervisor above the JARVIS core, Trading Observer and Deal Finder either side.
+// Three agents: Supervisor above the JARVIS core, Trading Observer and Lead Generator either side.
 const LANDSCAPE: FloorLayout = {
   width: 1200,
   height: 600,

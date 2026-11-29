@@ -48,5 +48,13 @@ export function leadFromCsvRow(row: Record<string, string>): StoredLead {
     source: row["Source"] ?? "",
     dateFound: row["Date Found"] ?? "",
     vetted: (row["Vetted?"] ?? "").toUpperCase() === "TRUE",
+    listingLink: row["Listing Link"] ?? "",
+    price: row["Price"] ?? "",
+    beds: row["Beds"] ?? "",
+    baths: row["Baths"] ?? "",
+    sqft: row["Sqft"] ?? "",
+    pricePerSqft: row["$/Sqft"] ?? "",
+    area: row["Area / County"] ?? row["Area"] ?? "",
+    repeat: row["Repeat?"] ?? "",
   };
 }

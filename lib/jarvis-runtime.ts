@@ -637,6 +637,16 @@ export type StoredLead = {
   source: string;
   dateFound: string;
   vetted: boolean;
+  /** Remaining "Candidates (to vet)" columns (older stored leads may not have them). */
+  listingLink?: string;
+  price?: string;
+  beds?: string;
+  baths?: string;
+  sqft?: string;
+  pricePerSqft?: string;
+  area?: string;
+  /** "Repeat?" column: blank when first seen, otherwise the worker's repeat note. */
+  repeat?: string;
 };
 export type LeadStore = { updatedAt: string | null; leads: StoredLead[]; processedFiles: string[] };
 

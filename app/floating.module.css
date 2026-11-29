@@ -409,3 +409,14 @@
   .overview { gap: 20px; }
 }
 @media (max-width: 760px) { .pairRow input { font-size: 13px !important; } }
+
+/* Review Trade + Account forms one size smaller on every screen. */
+.sceneJournal :global(input), .sceneJournal :global(textarea), .sceneForm :global(input), .sceneForm :global(select) { font-size: 12px !important; padding: 6px 2px !important; }
+.sceneJournal :global(textarea) { min-height: 50px; }
+.sceneJournal :global(.journal-review-grid) { gap: 14px 24px !important; }
+.sceneJournal :global(.journal-image-zone), .sceneJournal :global(.journal-image-upload) { min-height: 70px !important; }
+@media (max-width: 760px) {
+  .sceneJournal :global(input), .sceneJournal :global(textarea), .sceneForm :global(input), .sceneForm :global(select) { font-size: 11.5px !important; }
+  .sceneJournal :global(textarea) { min-height: 42px; }
+  .sceneJournal :global(.journal-image-zone), .sceneJournal :global(.journal-image-upload) { min-height: 56px !important; }
+}

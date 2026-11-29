@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Minimize2, Pause, Play, X } from "lucide-react";
+import { Activity, Minimize2, Pause, Play, RotateCw, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import AgentFigure from "./agent-figure";
@@ -188,6 +188,16 @@ function AgentHud({ agent, workforce, onClose }: { agent: WorkforceAgent; workfo
           title={workforce.paused.has(agent.id) ? `Resume ${profile.name}` : `Pause ${profile.name}`}
         >
           {workforce.paused.has(agent.id) ? <Play size={15} /> : <Pause size={15} />}
+        </button>
+        <button
+          type="button"
+          className={styles.icon}
+          disabled={workforce.busy || workforce.paused.has(agent.id)}
+          onClick={() => void workforce.runCycle()}
+          aria-label="Run a cycle now"
+          title={workforce.paused.has(agent.id) ? "Resume it first" : "Run now: one real workforce cycle (same as Real Estate's Run now)"}
+        >
+          <RotateCw size={14} />
         </button>
       </div>
       {agent.incidents?.length ? <div className={styles.item}><small>WHAT BROKE</small>{agent.incidents.map((item) => <b key={item} className={styles.bad}>{item}</b>)}</div> : null}

@@ -72,7 +72,7 @@ const DEFAULT_AGENTS: AgentState[] = [
     permissionCeiling: "WRITE_INTERNAL",
     lastRanAt: null,
     lastResult: "Supervisor has not completed its first cycle yet.",
-    currentWork: "Keep the Trading Observer and Deal Finder honest: verify their evidence, check system health, and report.",
+    currentWork: "Keep the Trading Observer and Lead Generator honest: verify their evidence, check system health, and report.",
   },
 ];
 
@@ -1457,7 +1457,7 @@ function synthesizeExecutiveSummary(input: {
 }) {
   return [
     `Trading Observer: ${input.tradingResult}`,
-    `Deal Finder: ${input.dealResult}`,
+    `Lead Generator: ${input.dealResult}`,
     `Supervisor: ${input.supervisorSummary}`,
   ].join(" ").slice(0, 900);
 }

@@ -105,6 +105,8 @@ export function useWorkforce(intervalMs = 10_000, enabled = true) {
     },
     decide: (taskId: string, decision: "APPROVED" | "DENIED") => post({ action: "DECIDE", taskId, decision }),
     runTask: (taskId: string) => post({ action: "RUN_TASK", taskId }),
+    /** Runs one real workforce cycle now (the same cycle the 24/7 schedule runs; paused agents are skipped). */
+    runCycle: () => post({ action: "RUN_CYCLE" }),
     assign: (title: string, assignedTo: string) => post({ action: "ADD_TASK", title, assignedTo, priority: "HIGH" }),
   };
 }
