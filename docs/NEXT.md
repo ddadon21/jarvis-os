@@ -1,20 +1,34 @@
-# Next sessions (Dwight's list, Nov 28 2026)
+# Next sessions (Dwight's list, updated Nov 28 2026 night)
 
-1. Morning: check the first nightly lead run (email + ntfy alert; weekend = full list to Dwight, nothing for Annie).
-2. Google Calendar: connect it to Jarvis, and show Dwight how Zoom invites, Discord events and other
-   events land on it. Then wire the meeting.soon alert and "add this to my calendar" by voice/chat.
-3. Design and page changes (Dwight brings screenshots/notes).
-4. Company roles: Dwight = CEO/founder; who reports to whom; what reaches him directly.
-   Proposed new agents to discuss: indicator/EA builder, execution (live order placement behind staged gates).
-5. Jarvis core assistant:
-   - answers anything (general knowledge, how Jarvis is built, any agent's data)
-   - navigates to any screen on request
-   - adds to calendar and trading journal on request
-   - Trading Observer writes trades into Dwight's trading journal automatically
-6. Monday: live-trade test (fill, live P&L, exit).
-7. Dec 15: Twilio number + texting registration (reminder scheduled).
+## Done this session
+- Design passes: Home, Trading, Life, Finances, Real Estate as modes of one JARVIS room (scenes, mini workforce,
+  Floor, fullscreen, current-state strip everywhere, iPhone layouts); Work removed from the menu.
+- Real Estate: nightly leads read from Annie's sheet, vetted checklist, outcomes, per-closing earnings.
+- Finances: real balances (Plaid via ChatGPT + screenshots) and the Experian report; credit-first next move.
 
-## Voice: parked until the end (Dwight's test, Nov 28 evening)
+## Waiting on Dwight (quick, on the PC)
+- Real Estate → Leads → "Allow reading Annie's sheet" (and enable the Google Sheets API if asked).
+- Install Observer 1.1.9 (fixes Ctrl+Alt+J on the laptop screen).
+- `python -m pip install -r leadgen\requirements.txt` (Lead Generator shows BLOCKED without pypdf).
+- Aidvantage student-loan balance (not in net worth yet); Annie's fee per closing.
+- Weekly: paste a fresh ChatGPT/Plaid pull into chat (or build the paste box below).
+
+## Still to build
+1. Google Calendar in JARVIS: confirm it's connected, show events (Zoom/Discord invites), meeting.soon alert,
+   "add this to my calendar" by voice/chat.
+2. JARVIS core assistant: answers anything, navigates, adds to calendar and trading journal on request;
+   Trading Observer writes trades into the journal automatically.
+3. Company roles: Dwight = CEO/founder; who reports to whom; what reaches him directly.
+4. Two new trading agents: Strategy/indicator builder, Execution (live orders behind staged gates).
+5. Grok as a tool.
+6. Finances "Paste from ChatGPT" box so balances update without Claude.
+7. Retire the old /workforce page and the classic Work page leftovers.
+
+## Dated
+- Mon Nov 30: live-trade test (fill, live P&L, exit).
+- Dec 15: Twilio number + texting registration (reminder scheduled).
+
+## Voice: parked until the end
 - After "Jarvis" there was no "Yes, Dwight?" acknowledgement.
 - Speech tempo still slow.
 - Said it can't open applications (PC control tool not reaching the Local Agent, or the model not calling it).
