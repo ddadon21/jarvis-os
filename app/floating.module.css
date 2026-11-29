@@ -357,3 +357,15 @@
   .hudGrid div:nth-child(n + 5) { display: none; }
   .overview { gap: 18px; }
 }
+
+/* Phone + short landscape: the telemetry row scrolls sideways so every field is reachable. */
+@media (max-width: 900px), (max-height: 520px) and (orientation: landscape) {
+  .hudGrid {
+    display: flex !important; gap: 18px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; scrollbar-width: none; padding: 2px 24px 4px 0;
+    -webkit-mask-image: linear-gradient(to right, #000 82%, transparent); mask-image: linear-gradient(to right, #000 82%, transparent);
+    touch-action: pan-x;
+  }
+  .hudGrid::-webkit-scrollbar { display: none; }
+  .hudGrid div { display: flex !important; flex: 0 0 auto; min-width: 62px; scroll-snap-align: start; }
+}

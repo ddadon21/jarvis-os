@@ -176,7 +176,9 @@ function age(iso: string | null | undefined) {
   if (!Number.isFinite(ms)) return "UNKNOWN";
   if (ms < 5_000) return "JUST NOW";
   if (ms < 60_000) return `${Math.floor(ms / 1000)}S AGO`;
-  return `${Math.floor(ms / 60_000)}M AGO`;
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}M AGO`;
+  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}H AGO`;
+  return `${Math.floor(ms / 86_400_000)}D AGO`;
 }
 
 /** This week's closed-trade P&L by weekday (New York time), Monday to Friday. */

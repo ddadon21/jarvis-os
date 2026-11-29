@@ -88,7 +88,8 @@
 .sheetHead strong { display: block; font-size: 12px; letter-spacing: 0.26em; }
 .sheetHead small { display: block; margin-top: 4px; font-size: 10px; color: #8a8a8a; letter-spacing: 0.04em; }
 .sheetBody { flex: 1; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
-.hudState { display: flex; justify-content: space-between; align-items: center; }
+.hudState { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.hudState em { flex: 1; text-align: right; }
 .hudState em { font-style: normal; font-size: 10px; color: #8a8a8a; }
 .item { display: flex; flex-direction: column; gap: 5px; font-size: 12px; line-height: 1.5; color: #cfcfcf; }
 .item small, .assign small, .sub { font-size: 9px; letter-spacing: 0.24em; color: #8a8a8a; font-weight: 400; margin: 0; }
@@ -139,3 +140,26 @@
   .floor, .fromOrigin, .closing, .sheet { animation-duration: 0.01s !important; }
 }
 .core :global(.jarvis-presence-label) { display: none; }
+
+.pillLive { color: #fff; border-color: rgba(57, 217, 138, 0.45); }
+.pillLive svg { color: #39d98a; }
+.icon:disabled, .pill:disabled { opacity: 0.5; }
+
+/* Observer position card: same surface as the HUD, to its left (desktop) / above the sheet (phone). */
+.positionCard {
+  position: absolute; z-index: 3; top: calc(var(--jv-edge-t, 16px) + 56px);
+  left: var(--jv-edge-l, 20px); right: calc(var(--jv-edge-r, 20px) + min(400px, 40vw) + 16px);
+  max-height: calc(100% - var(--jv-edge-t, 16px) - var(--jv-edge-b, 16px) - 72px); overflow: auto;
+  padding: 14px; background: rgba(8, 9, 12, 0.88); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 18px;
+  backdrop-filter: blur(10px); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); animation: hudIn 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (max-width: 760px) {
+  .positionCard { left: 8px; right: 8px; top: calc(var(--jv-edge-t, 12px) + 52px); max-height: calc(100dvh - min(64dvh, 560px) - var(--jv-edge-t, 12px) - 64px); padding: 10px; border-radius: 16px; }
+}
+
+@media (max-width: 430px) {
+  .markJarvis { display: none; }
+  .bar { gap: 6px; }
+  .barRight { gap: 4px; }
+  .pill { padding: 0 11px; }
+}

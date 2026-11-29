@@ -1,19 +1,20 @@
 "use client";
 
-import { Activity, Minimize2, X } from "lucide-react";
+import { Activity, Minimize2, Pause, Play, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import AgentFigure from "./agent-figure";
 import { profileFor, timeAgo, type WorkforceAgent, type WorkforceTask } from "./agent-profiles";
 import FullscreenButton from "./fullscreen-button";
 import JarvisPresence from "./jarvis-presence";
+import { TradingMainScreen, useTradingFeed } from "./agents-floor";
 import type { FloorState, useWorkforce } from "./use-workforce";
 import styles from "./floor-scene.module.css";
 
 type Workforce = ReturnType<typeof useWorkforce>;
 
 const STATE_LABEL: Record<FloorState, string> = {
-  running: "WORKING", idle: "ON STANDBY", queued: "QUEUED", blocked: "BLOCKED", failed: "FAILED", offline: "OFFLINE", setup: "NEEDS SETUP",
+  running: "WORKING", idle: "ON STANDBY", paused: "PAUSED", queued: "QUEUED", blocked: "BLOCKED", failed: "FAILED", offline: "OFFLINE", setup: "NEEDS SETUP",
 };
 
 /**
@@ -84,8 +85,18 @@ export default function FloorScene({ workforce, origin, onClose }: { workforce: 
       <div className={styles.light} aria-hidden="true" />
 
       <header className={styles.bar}>
-        <div className={styles.mark}><i /> JARVIS <b>FLOOR</b></div>
+        <div className={styles.mark}><i /> <span className={styles.markJarvis}>JARVIS</span> <b>FLOOR</b></div>
         <div className={styles.barRight}>
+          <button
+            type="button"
+            className={`${styles.pill} ${workforce.loopOn ? styles.pillLive : ""}`}
+            disabled={workforce.busy}
+            onClick={() => void workforce.setLoop(!workforce.loopOn)}
+            aria-label={workforce.loopOn ? "Workforce running 24/7. Pause every agent's schedule" : "Workforce paused. Start the 24/7 schedule"}
+            title={workforce.loopOn ? "Workforce running 24/7 (tap to pause)" : "Workforce paused (tap to start 24/7)"}
+          >
+            {workforce.loopOn ? <Pause size={14} /> : <Play size={14} />}<span className={styles.pillText}>&nbsp;{workforce.loopOn ? "24/7 ON" : "PAUSED"}</span>
+          </button>
           <button type="button" className={`${styles.pill} ${workforce.approvals.length ? styles.pillHot : ""}`} onClick={() => { setSelected(null); setSheet(sheet === "approvals" ? null : "approvals"); }} aria-label={`Approvals: ${workforce.approvals.length}`}>
             <span className={styles.pillDot} /> {workforce.approvals.length}<span className={styles.pillText}>&nbsp;APPROVALS</span>
           </button>
@@ -111,6 +122,7 @@ export default function FloorScene({ workforce, origin, onClose }: { workforce: 
         </div>
       </div>
 
+      {agent?.id === "TRADING_OBSERVER" ? <ObserverPositionCard /> : null}
       {agent ? <AgentHud agent={agent} workforce={workforce} onClose={() => setSelected(null)} /> : null}
 
       {sheet === "approvals" ? (
@@ -164,7 +176,20 @@ function AgentHud({ agent, workforce, onClose }: { agent: WorkforceAgent; workfo
 
   return (
     <Sheet title={profile.name} subtitle={`${profile.role} · ${profile.station}`} onClose={onClose} hud>
-      <div className={styles.hudState}><span className={`${styles.state} ${styles[`s_${state}`]}`}>{STATE_LABEL[state]}</span><em>{timeAgo(agent.lastRanAt)}</em></div>
+      <div className={styles.hudState}>
+        <span className={`${styles.state} ${styles[`s_${state}`]}`}>{STATE_LABEL[state]}</span>
+        <em>{workforce.paused.has(agent.id) ? "paused by you" : workforce.loopOn ? `cycle every 15 min · last ${timeAgo(agent.lastRanAt)}` : `24/7 schedule off · last ${timeAgo(agent.lastRanAt)}`}</em>
+        <button
+          type="button"
+          className={styles.icon}
+          disabled={workforce.busy}
+          onClick={() => void workforce.setAgentPaused(agent.id, !workforce.paused.has(agent.id))}
+          aria-label={workforce.paused.has(agent.id) ? `Resume ${profile.name}` : `Pause ${profile.name}`}
+          title={workforce.paused.has(agent.id) ? `Resume ${profile.name}` : `Pause ${profile.name}`}
+        >
+          {workforce.paused.has(agent.id) ? <Play size={15} /> : <Pause size={15} />}
+        </button>
+      </div>
       {agent.incidents?.length ? <div className={styles.item}><small>WHAT BROKE</small>{agent.incidents.map((item) => <b key={item} className={styles.bad}>{item}</b>)}</div> : null}
       {agent.setupNeeded?.length ? <div className={styles.item}><small>NEEDS SETUP</small>{agent.setupNeeded.slice(0, 4).map((item) => <span key={item}>{item}</span>)}</div> : null}
       <div className={styles.item}><small>CURRENT WORK</small><b>{agent.currentWork || "—"}</b></div>
@@ -222,5 +247,15 @@ function Sheet({ title, subtitle, onClose, children, hud = false }: { title: str
       </header>
       <div className={styles.sheetBody}>{children}</div>
     </aside>
+  );
+}
+
+/** The Observer's live position (entry, stop, target, price) beside its HUD, like the original desk monitor. */
+function ObserverPositionCard() {
+  const trading = useTradingFeed(true);
+  return (
+    <section className={styles.positionCard} aria-label="Observer live position">
+      <TradingMainScreen state={trading.state} ticks={trading.ticks} failed={trading.failed} />
+    </section>
   );
 }

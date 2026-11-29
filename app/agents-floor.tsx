@@ -88,7 +88,7 @@ const OBSERVER_STALE_MS = 60_000;
 /** Rough sample size before a first evidence-backed DEVIANT candidate is worth testing. */
 const FIRST_CANDIDATE_TARGET = 300;
 
-function useTradingFeed(fast: boolean) {
+export function useTradingFeed(fast: boolean) {
   const [state, setState] = useState<TradingSnapshot | null>(null);
   const [failed, setFailed] = useState(false);
   const [tickVersion, setTickVersion] = useState(0);
@@ -940,7 +940,7 @@ function CommsScreen({ events }: { events: WorkforceEvent[] }) {
 
 /* ----- Trading desk screens ----- */
 
-function TradingMainScreen({ state, ticks, failed }: { state: TradingSnapshot | null; ticks: Tick[]; failed: boolean }) {
+export function TradingMainScreen({ state, ticks, failed }: { state: TradingSnapshot | null; ticks: Tick[]; failed: boolean }) {
   const observer = state?.observer;
   const live = observerIsLive(state);
   const alert = state?.guardrails?.activeAlert ?? null;

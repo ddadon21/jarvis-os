@@ -4,14 +4,17 @@ import { useCallback, useEffect, useState } from "react";
 import type { WorkforceAgent, WorkforceTask } from "./agent-profiles";
 
 export type WorkforceEvent = { id: string; type?: string; summary: string; domain?: string; at?: string; createdAt?: string; importance?: string };
-export type FloorState = "running" | "idle" | "queued" | "blocked" | "failed" | "offline" | "setup";
+export type FloorState = "running" | "idle" | "queued" | "blocked" | "failed" | "offline" | "setup" | "paused";
 type Payload = {
-  workforce?: { agents?: WorkforceAgent[]; tasks?: WorkforceTask[]; operatingSystem?: { chiefOfStaff?: { highestLeverage?: string; brief?: string } } };
+  pausedAgents?: string[];
+  workforce?: {
+    autonomy?: { enabled?: boolean; cadenceMinutes?: number }; agents?: WorkforceAgent[]; tasks?: WorkforceTask[]; operatingSystem?: { chiefOfStaff?: { highestLeverage?: string; brief?: string } } };
   recentEvents?: WorkforceEvent[];
 };
 
 /** Real visual state for an agent, from its own status and its tasks (never invented). */
-export function floorState(agent: WorkforceAgent, tasks: WorkforceTask[]): FloorState {
+export function floorState(agent: WorkforceAgent, tasks: WorkforceTask[], paused = false): FloorState {
+  if (paused) return "paused";
   const mine = tasks.filter((task) => task.assignedTo === agent.id);
   if (agent.status === "ERROR") return "failed";
   if (agent.status === "RUNNING" || mine.some((task) => task.status === "RUNNING")) return "running";
@@ -25,7 +28,7 @@ export function floorState(agent: WorkforceAgent, tasks: WorkforceTask[]): Floor
 }
 
 /** Order of interest: who needs attention or is working comes first. */
-const RANK: Record<FloorState, number> = { failed: 0, running: 1, blocked: 2, queued: 3, setup: 4, idle: 5, offline: 6 };
+const RANK: Record<FloorState, number> = { failed: 0, running: 1, blocked: 2, queued: 3, setup: 4, idle: 5, paused: 6, offline: 7 };
 
 export function useWorkforce(intervalMs = 10_000, enabled = true) {
   const [data, setData] = useState<Payload | null>(null);
@@ -67,7 +70,8 @@ export function useWorkforce(intervalMs = 10_000, enabled = true) {
   const agents = data?.workforce?.agents ?? [];
   const tasks = data?.workforce?.tasks ?? [];
   const events = data?.recentEvents ?? [];
-  const states = new Map(agents.map((agent) => [agent.id, floorState(agent, tasks)] as const));
+  const pausedSet = new Set(data?.pausedAgents ?? []);
+  const states = new Map(agents.map((agent) => [agent.id, floorState(agent, tasks, pausedSet.has(agent.id))] as const));
   const ranked = [...agents].sort((a, b) => RANK[states.get(a.id)!] - RANK[states.get(b.id)!]);
   const approvals = tasks.filter((task) => task.status === "WAITING_APPROVAL");
   // A handoff in the last minute pulses between the two desks.
@@ -83,8 +87,22 @@ export function useWorkforce(intervalMs = 10_000, enabled = true) {
     approvals,
     handoff,
     chiefOfStaff: data?.workforce?.operatingSystem?.chiefOfStaff ?? null,
+    paused: pausedSet,
+    /** The 24/7 workforce loop (every agent's scheduled cycle). */
+    loopOn: Boolean(data?.workforce?.autonomy?.enabled),
     busy,
     refresh,
+    setAgentPaused: (agentId: string, pause: boolean) => post({ action: pause ? "PAUSE_AGENT" : "RESUME_AGENT", agentId }),
+    setLoop: async (on: boolean) => {
+      setBusy(true);
+      try {
+        const response = await fetch("/api/workforce/always-on?manual=1", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: on ? "START" : "STOP", cadenceMinutes: 15 }) });
+        await refresh();
+        return response.ok;
+      } finally {
+        setBusy(false);
+      }
+    },
     decide: (taskId: string, decision: "APPROVED" | "DENIED") => post({ action: "DECIDE", taskId, decision }),
     runTask: (taskId: string) => post({ action: "RUN_TASK", taskId }),
     assign: (title: string, assignedTo: string) => post({ action: "ADD_TASK", title, assignedTo, priority: "HIGH" }),

@@ -11,6 +11,7 @@ import { runLeadIntake } from "./lead-intake";
 import { notifySoon } from "./notify";
 import { INCIDENT_REPEAT_MS } from "./notify-rules";
 import { checkAnnieReplies } from "./annie-watch";
+import { getPausedAgents } from "./agent-pause";
 import { compareClaims, freshClaims, groupsToRecheck, needsRecheck, parseCheckEvidence, recheckVerdict, type CheckGroup, type FreshChecks } from "./workforce-verify";
 import { recordApproval } from "./approvals";
 import {
@@ -277,6 +278,7 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
 
   // Trading Observer: live observation state plus any new indicator evidence.
   tasks = updateTask(tasks, tradingTaskResult.task.id, { status: "RUNNING", result: null, blockedReason: null });
+  const paused = await getPausedAgents();
   const tradingRuntime = await getTradingState();
   const observerOnline =
     tradingRuntime.account.connection === "OBSERVING" ||
@@ -315,11 +317,16 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
     ],
     blockedReason: observerConnected ? null : "No current Local Agent observation is available.",
   });
+  if (paused.has("TRADING_OBSERVER")) {
+    agents = setAgent(agents, "TRADING_OBSERVER", { status: "IDLE", currentWork: "Paused by Dwight. Press play on the Floor to resume." });
+  }
   await emitHandoff("OBSERVER", "SUPERVISOR", "TRADING", tradingResult);
 
   // Lead Generator (DEAL_FINDER slot): plain-code intake of legal notices dropped in leadgen/inbox.
   tasks = updateTask(tasks, dealTaskResult.task.id, { status: "RUNNING", result: null, blockedReason: null });
-  const intake = await runLeadIntake(now).catch((error) => ({
+  const intake = paused.has("DEAL_FINDER")
+    ? { ok: true, files: [] as string[], newLeads: 0, totalLeads: 0, message: "Paused by Dwight. Press play on the Floor to resume.", evidence: ["paused=true"] }
+    : await runLeadIntake(now).catch((error) => ({
     ok: false, files: [], newLeads: 0, totalLeads: 0,
     message: "Lead intake crashed: " + (error instanceof Error ? error.message : "unknown error"),
     evidence: ["leadgen=crashed"],
@@ -339,7 +346,9 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
     status: intake.ok ? (intake.files.length ? "DONE" : "IDLE") : "BLOCKED",
     lastRanAt: now,
     lastResult: dealResult,
-    currentWork: intake.ok
+    currentWork: paused.has("DEAL_FINDER")
+      ? "Paused by Dwight. Press play on the Floor to resume."
+      : intake.ok
       ? `Lead Generator: ${intake.totalLeads} lead(s) on file. Watching leadgen\\inbox for the next legal-notice PDF.`
       : "Lead Generator is blocked: fix the lead worker problem reported in the last result.",
   });
@@ -387,7 +396,7 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
       : "System checks passed (infrastructure, security, integrations).";
   const supervisorErrored = incidents.length > 0;
   const supervisorSummary = `${qa.summary} ${systemSummary}`;
-  if (supervisorErrored) {
+  if (supervisorErrored && !paused.has("SUPERVISOR")) {
     notifySoon({
       event: "system.incident",
       title: "Jarvis: something broke",
@@ -426,7 +435,7 @@ export async function runWorkforceCycle(options: { forceResearch?: boolean } = {
     status: supervisorErrored ? "ERROR" : "DONE",
     lastRanAt: now,
     lastResult: supervisorSummary.slice(0, 600),
-    currentWork: supervisorErrored ? `Fix: ${incidents[0]}` : operatingSystem.chiefOfStaff.highestLeverage,
+    currentWork: paused.has("SUPERVISOR") ? "Paused by Dwight. Press play on the Floor to resume." : supervisorErrored ? `Fix: ${incidents[0]}` : operatingSystem.chiefOfStaff.highestLeverage,
     incidents,
     setupNeeded,
   });
@@ -1474,8 +1483,10 @@ const PRIORITY_RANK: Record<AgentTaskPriority, number> = { CRITICAL: 0, HIGH: 1,
  * the assigned agent. At most two per cycle so a cycle stays inside its time budget.
  */
 async function executeQueuedTasks(tasks: AgentTask[], agents: AgentState[], now: string, onlyTaskId?: string): Promise<{ tasks: AgentTask[]; agents: AgentState[] }> {
+  const pausedAgents = onlyTaskId ? new Set<string>() : await getPausedAgents();
   const runnable = tasks
     .filter((task) => onlyTaskId ? task.id === onlyTaskId : true)
+    .filter((task) => !pausedAgents.has(task.assignedTo))
     .filter((task) =>
       task.status === "QUEUED" &&
       (onlyTaskId !== undefined || task.source !== "workforce.cycle") &&

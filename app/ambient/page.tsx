@@ -81,13 +81,13 @@ export default function AmbientPage() {
       <div className="ambient-grid" />
       <div className={`${styles.redRoom} ${styles.redRoomTrading} ${active ? styles.redRoomOn : ""}`} aria-hidden="true" />
 
-      <div className={`${styles.modeMark} ${active ? styles.modeMarkOn : ""}`}>
-        <button type="button" className={styles.modeButton} onClick={() => setNavOpen((open) => !open)} aria-expanded={navOpen} aria-haspopup="menu" tabIndex={active ? 0 : -1}>
+      <div className={`${styles.modeMark} ${styles.modeMarkOn}`}>
+        <button type="button" className={styles.modeButton} onClick={() => setNavOpen((open) => !open)} aria-expanded={navOpen} aria-haspopup="menu">
           <i /> JARVIS <b>{mode === "trading" ? "TRADING" : ""}</b>
         </button>
-        {navOpen && active ? (
+        {navOpen ? (
           <div className={styles.modeMenu} role="menu">
-            <button type="button" role="menuitem" onClick={() => { setNavOpen(false); switchMode("home"); }}>HOME</button>
+            <button type="button" role="menuitem" className={mode === "home" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("home"); }}>HOME</button>
             <button type="button" role="menuitem" className={mode === "trading" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("trading"); }}>TRADING</button>
             <button type="button" role="menuitem" onClick={() => router.push("/work")}>WORK</button>
             <button type="button" role="menuitem" onClick={() => router.push("/work?domain=FINANCE")}>FINANCE</button>
@@ -132,13 +132,8 @@ export default function AmbientPage() {
       ) : null}
       {floorOpen ? <FloorScene workforce={workforce} origin={floorOrigin} onClose={() => setFloorOpen(false)} /> : null}
 
-      {active ? null : (
-        <div className={styles.controls}>
-          <button type="button" onClick={() => switchMode("trading")}>TRADING</button>
-          <button type="button" onClick={() => router.push("/work")}>WORK</button>
-          <FullscreenButton className={styles.fsHome} />
-        </div>
-      )}
+      {/* Home: only the fullscreen control, in the same spot as the Control Center in modes. */}
+      {active ? null : <div className={styles.homeCorner}><FullscreenButton /></div>}
     </main>
   );
 }

@@ -46,6 +46,10 @@
 .offline { --glow: #222; --screen-a: 0.15; }
 .offline .figure { opacity: 0.18; }
 .offline .lines { display: none; }
+/* PAUSED by Dwight: seated, still, screen dimmed grey */
+.paused { --glow: #5a5a62; --screen-a: 0.22; }
+.paused .figure { opacity: 0.55; }
+.paused .lines { opacity: 0.2; }
 /* HANDOFF: brief data pulse */
 .pulse .glow { animation: handoff 1.2s ease-out 3; }
 

@@ -1,3 +1,4 @@
+import { getPausedAgents, setAgentPaused } from "../../../lib/agent-pause";
 import { requestIsOwner } from "../../../lib/owner-auth";
 import { addWorkforceTask, decideWorkforceTask, getOrSeedWorkforceState, runWorkforceCycle, runWorkforceTaskNow } from "../../../lib/jarvis-workforce";
 import { getRecentEvents, isAgentId, type AgentId, type AgentPermission, type AgentTaskPriority, type RuntimeDomain } from "../../../lib/jarvis-runtime";
@@ -6,7 +7,8 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 type WorkforceBody = {
-  action?: "RUN_CYCLE" | "ADD_TASK" | "DECIDE" | "RUN_TASK";
+  action?: "RUN_CYCLE" | "ADD_TASK" | "DECIDE" | "RUN_TASK" | "PAUSE_AGENT" | "RESUME_AGENT";
+  agentId?: string;
   taskId?: string;
   decision?: "APPROVED" | "DENIED";
   reason?: string;
@@ -19,13 +21,15 @@ type WorkforceBody = {
 };
 
 export async function GET() {
-  const [state, recentEvents] = await Promise.all([
+  const [state, recentEvents, paused] = await Promise.all([
     getOrSeedWorkforceState(),
     getRecentEvents(),
+    getPausedAgents(),
   ]);
   return Response.json({
     ok: true,
     workforce: state,
+    pausedAgents: [...paused],
     recentEvents: recentEvents.slice(0, 24),
     counts: {
       agents: state.agents.length,
@@ -43,6 +47,12 @@ export async function POST(request: Request) {
   }
 
   const body = (await request.json().catch(() => ({}))) as WorkforceBody;
+
+  if (body.action === "PAUSE_AGENT" || body.action === "RESUME_AGENT") {
+    if (!isAgentId(body.agentId)) return Response.json({ ok: false, error: "Unknown agent." }, { status: 400 });
+    const paused = await setAgentPaused(body.agentId, body.action === "PAUSE_AGENT");
+    return Response.json({ ok: true, pausedAgents: [...paused] });
+  }
 
   if (body.action === "RUN_CYCLE") {
     const workforce = await runWorkforceCycle();

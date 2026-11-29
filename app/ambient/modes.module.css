@@ -109,3 +109,5 @@
 @media (max-height: 520px) and (orientation: landscape) {
   .modeMark { top: var(--jv-edge-t) !important; }
 }
+
+.homeCorner { position: fixed; left: var(--jv-edge-l); bottom: var(--jv-edge-b); z-index: var(--z-controls); }
