@@ -1904,3 +1904,6 @@
   .governanceColumns{grid-template-columns:1fr}
   .workVisibilityHead{align-items:flex-start;flex-direction:column}
 }
+/* Responsive: the status line wraps instead of pushing past the screen edge. */
+.commandStrip > div:first-child { flex: 1 1 auto; overflow: hidden; }
+@media (max-width: 760px) { .commandStrip { flex-wrap: wrap; } .commandStrip small { white-space: normal; } }

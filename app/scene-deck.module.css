@@ -15,7 +15,7 @@
 .sceneActive { opacity: 1; transform: none; filter: none; }
 .sceneIdle { opacity: 0.28; transform: scale(0.975); filter: blur(1px); }
 
-.indicator { position: fixed; right: clamp(14px, 2vw, 28px); top: 50%; transform: translateY(-50%); z-index: 35; display: flex; flex-direction: column; gap: 14px; }
+.indicator { position: fixed; right: var(--jv-edge-r, 16px); top: 50%; transform: translateY(-50%); z-index: 35; display: flex; flex-direction: column; gap: 14px; }
 .dot, .dotActive {
   position: relative; width: 8px; height: 8px; padding: 0; border-radius: 50%; cursor: pointer;
   border: 1px solid rgba(255, 255, 255, 0.35); background: transparent; transition: all 0.2s ease;
@@ -28,20 +28,38 @@
 }
 .dot:hover .dotLabel, .dotActive:hover .dotLabel, .indicator:hover .dotLabel { opacity: 1; }
 
-.arrows { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 35; display: flex; gap: 8px; }
+.arrows { position: fixed; left: 50%; bottom: var(--jv-edge-b, 18px); transform: translateX(-50%); z-index: 35; display: flex; gap: 8px; }
 .arrows button {
+  min-height: var(--jv-touch, 44px); min-width: var(--jv-touch, 44px); justify-content: center;
   display: inline-flex; align-items: center; gap: 8px; background: transparent; border: 0; cursor: pointer;
   color: #7c7c7c; font: inherit; font-size: 9px; letter-spacing: 0.24em; padding: 6px 8px; transition: color 0.18s ease;
 }
 .arrows button:hover { color: #efefef; }
 
+/* Dots keep a 44px touch target around the small visual. */
+.dot::before, .dotActive::before { content: ""; position: absolute; inset: -18px -18px; }
+.noSnap { scroll-snap-type: none; }
+
 @media (max-width: 760px) {
-  .scene { align-items: flex-start; padding: 128px 16px 120px; }
-  .indicator { right: 8px; gap: 10px; }
+  .scene {
+    align-items: flex-start;
+    padding: calc(var(--jv-edge-t, 16px) + 118px) var(--jv-edge-r, 16px) calc(var(--jv-edge-b, 16px) + 170px) var(--jv-edge-l, 16px);
+  }
+  .indicator { right: max(4px, var(--jv-safe-r, 0px)); gap: 12px; }
   .dotLabel { display: none; }
-  .arrows { bottom: 58px; }
+  .arrows span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .deck { scroll-behavior: auto; }
   .scene { transition: none; }
+}
+
+/* Phone landscape / short screens: content starts below the telemetry strip and clears the edge controls. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .scene {
+    align-items: flex-start;
+    padding: calc(var(--jv-edge-t, 12px) + 86px) calc(var(--jv-edge-r, 12px) + 40px) calc(var(--jv-edge-b, 12px) + 120px) calc(var(--jv-edge-l, 12px) + 64px);
+  }
+  .arrows span { display: none; }
+  .indicator { gap: 10px; top: 34%; }
 }

@@ -1,0 +1,64 @@
+/* Low-poly workstation. Dark materials, state-colored monitor light, restrained motion. */
+.station { width: 100%; height: auto; overflow: visible; --glow: #b71f26; --screen-a: 0.55; }
+.shadow { fill: rgba(0, 0, 0, 0.55); }
+.deskTop { fill: #17171c; stroke: rgba(255, 255, 255, 0.07); stroke-width: 0.6; }
+.deskLeft { fill: #0c0c0f; }
+.deskRight { fill: #101014; }
+.stand { stroke: #2a2a30; stroke-width: 2; }
+.bezel { fill: #0a0a0c; stroke: rgba(255, 255, 255, 0.08); stroke-width: 0.6; }
+.screen { fill: var(--glow); opacity: var(--screen-a); transition: opacity 0.4s ease, fill 0.4s ease; }
+.lines line { stroke: rgba(255, 255, 255, 0.55); stroke-width: 0.9; stroke-linecap: round; opacity: 0.35; }
+.glow { fill: var(--glow); opacity: 0.12; filter: blur(1.5px); }
+.chair { fill: #0e0e12; stroke: rgba(255, 255, 255, 0.05); stroke-width: 0.5; }
+.torso { fill: #23232a; stroke: rgba(255, 255, 255, 0.06); stroke-width: 0.5; }
+.head { fill: #2c2c33; }
+.rim { fill: none; stroke: var(--glow); stroke-width: 1.1; opacity: 0.7; }
+.arms path { stroke: #2a2a31; stroke-width: 2.6; stroke-linecap: round; }
+.pip { fill: transparent; }
+.body, .arms, .figure { transform-box: fill-box; transform-origin: center bottom; }
+
+/* RUNNING: typing, active monitor */
+.running { --glow: #e0323c; --screen-a: 0.85; }
+.running .arms { animation: type 0.42s steps(2, end) infinite; }
+.running .lines line { opacity: 0.8; animation: code 2.8s linear infinite; }
+.running .lines line:nth-child(2) { animation-delay: 0.6s; }
+.running .lines line:nth-child(3) { animation-delay: 1.3s; }
+.running .glow { opacity: 0.22; }
+/* IDLE: calm, seated breathing, an occasional posture shift */
+.idle { --glow: #8a1d24; --screen-a: 0.4; }
+.idle .body { animation: breathe 4.8s ease-in-out infinite; }
+.idle .figure { animation: shift 13s ease-in-out infinite; }
+/* QUEUED: upright, ready */
+.queued { --glow: #9a9aa4; --screen-a: 0.45; }
+.queued .body { transform: translateY(-1px); }
+.queued .pip { fill: #cfcfd6; }
+/* NEEDS SETUP: quiet blue */
+.setup { --glow: #4a86c8; --screen-a: 0.35; }
+.setup .body { animation: breathe 5.5s ease-in-out infinite; }
+/* BLOCKED: subtle amber */
+.blocked { --glow: #c98a2e; --screen-a: 0.45; }
+.blocked .pip { fill: #e0a040; animation: blink 2.4s ease-in-out infinite; }
+/* FAILED: subtle red */
+.failed { --glow: #ff2d3a; --screen-a: 0.7; }
+.failed .pip { fill: #ff2d3a; animation: blink 1.4s ease-in-out infinite; }
+.failed .screen { animation: fault 1.8s steps(2, end) infinite; }
+/* OFFLINE: desk dark, agent dormant */
+.offline { --glow: #222; --screen-a: 0.15; }
+.offline .figure { opacity: 0.18; }
+.offline .lines { display: none; }
+/* HANDOFF: brief data pulse */
+.pulse .glow { animation: handoff 1.2s ease-out 3; }
+
+@keyframes type { 0% { transform: translateY(0); } 100% { transform: translateY(0.7px); } }
+@keyframes code { 0%, 100% { opacity: 0.25; } 40% { opacity: 0.9; } }
+@keyframes breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.6px); } }
+@keyframes shift { 0%, 84%, 100% { transform: rotate(0deg); } 88%, 94% { transform: rotate(-2.5deg); } }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+@keyframes fault { 0% { opacity: 0.75; } 100% { opacity: 0.35; } }
+@keyframes handoff { 0% { opacity: 0.6; } 100% { opacity: 0.12; } }
+
+/* Paused when off-screen / hidden; calm when reduced motion is requested. */
+:global(.jv-paused) .station *, :global(.jv-paused).station * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .station * { animation: none !important; }
+}

@@ -65,7 +65,11 @@ function JarvisPresence({
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const points = useMemo(() => buildPoints(particleCount(variant)), [variant]);
+  // Phones get ~60% of the particles: same look, less GPU/battery (canvas only, no markup change).
+  const points = useMemo(() => {
+    const small = typeof window !== "undefined" && window.matchMedia?.("(max-width: 760px)").matches;
+    return buildPoints(Math.round(particleCount(variant) * (small ? 0.6 : 1)));
+  }, [variant]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

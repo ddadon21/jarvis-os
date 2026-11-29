@@ -310,3 +310,50 @@
 
 .sceneJournal :global(.journal-rating) { border: 0 !important; background: transparent !important; padding: 0 !important; }
 .pairRow input { background: transparent !important; border: 0 !important; border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important; border-radius: 0 !important; }
+
+
+/* ===== Shared shell: safe areas, touch targets, overlays that never exceed the screen ===== */
+.dock { left: var(--jv-edge-l) !important; bottom: var(--jv-edge-b) !important; z-index: var(--z-controls) !important; flex-direction: column-reverse !important; align-items: center !important; gap: 10px !important; }
+.settingsButton { width: var(--jv-touch) !important; height: var(--jv-touch) !important; }
+.hud { top: calc(var(--jv-edge-t) + 40px) !important; right: var(--jv-edge-r) !important; z-index: var(--z-hud) !important; width: min(296px, 100vw - var(--jv-edge-l) - var(--jv-edge-r)) !important; }
+.observerControl { min-height: var(--jv-touch); padding: 0 8px !important; }
+.overlayBackdrop { grid-template-columns: minmax(0, 1fr) !important; justify-items: center; z-index: var(--z-overlay) !important;
+  padding: max(16px, var(--jv-safe-t)) max(16px, var(--jv-safe-r)) max(16px, var(--jv-safe-b)) max(16px, var(--jv-safe-l)) !important; }
+.overlayWindow { min-width: 0; max-height: calc(100dvh - var(--jv-safe-t) - var(--jv-safe-b) - 32px) !important; }
+.overlayClose { width: var(--jv-touch) !important; height: var(--jv-touch) !important; }
+@media (max-width: 760px) {
+  .overlayBackdrop { align-items: end !important; padding: max(12px, var(--jv-safe-t)) 0 0 !important; }
+  .overlayWindow, .overlayWide { width: 100% !important; height: auto !important; max-height: calc(100dvh - var(--jv-safe-t) - 12px) !important;
+    border-radius: 20px 20px 0 0 !important; padding-bottom: var(--jv-safe-b); animation: sheetIn 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) !important; }
+  .overlayBody { padding: 14px 16px 18px !important; }
+  .money { gap: 18px 28px !important; }
+  .hud { top: calc(var(--jv-edge-t) + 34px) !important; left: var(--jv-edge-l) !important; right: var(--jv-edge-r) !important; width: auto !important; }
+}
+@keyframes sheetIn { from { transform: translateY(30%); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Money stacks when its own space is narrow (container query, not viewport). */
+.overview { container-type: inline-size; }
+@container (max-width: 380px) {
+  .money { flex-direction: column; align-items: center; gap: 18px !important; }
+  .acctTier1 { grid-template-columns: 1fr 1fr !important; }
+}
+
+@media (max-width: 760px) {
+  /* Review: picture first, then context, notes, result. */
+  .sceneJournal :global(.day-journal-card) { display: flex !important; flex-direction: column; }
+  .sceneJournal :global(.journal-image-zone) { order: -1; }
+  /* Calendar fits the phone: 7 narrow columns, compact type, no clipping. */
+  .sceneCalendar :global(.trading-calendar-grid), .sceneCalendar :global(.trading-calendar-weekdays) { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; }
+  .sceneCalendar :global(.trading-calendar-day) { min-height: 46px !important; padding: 4px 2px !important; min-width: 0; overflow: hidden; }
+  .sceneCalendar :global(.trading-calendar-day strong) { font-size: 9px !important; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .sceneCalendar :global(.trading-calendar-day small) { display: none; }
+  .sceneCalendar :global(.trading-calendar-head button) { min-width: 44px; min-height: 44px; }
+  .sceneHead { flex-direction: column; align-items: flex-start; gap: 6px; }
+}
+@media (pointer: coarse) { .pairRow input { letter-spacing: 0.06em; width: min(220px, 56vw); } }
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .hud { left: auto !important; right: calc(var(--jv-edge-r) + 36px) !important; width: min(340px, 46vw) !important; top: calc(var(--jv-edge-t) + 26px) !important; }
+  .hudGrid div:nth-child(n + 5) { display: none; }
+  .overview { gap: 18px; }
+}

@@ -9,6 +9,10 @@ import TradingCockpit from "../trading-cockpit";
 import DomainGoals from "../domain-goals";
 import JarvisDock from "../jarvis-dock";
 import AskJarvis from "../ask-jarvis";
+import FullscreenButton from "../fullscreen-button";
+import MiniOffice from "../mini-office";
+import FloorScene from "../floor-scene";
+import { useWorkforce } from "../use-workforce";
 import fl from "../floating.module.css";
 import styles from "./modes.module.css";
 import "./ambient.css";
@@ -27,7 +31,7 @@ function modeFromUrl(): Mode {
  * front of Jarvis. No page change, no reset.
  */
 export default function AmbientPage() {
-  const { voiceState, caption, fullscreen, toggleFullscreen } = useJarvisVoice();
+  const { voiceState, caption } = useJarvisVoice();
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("home");
   const [events, setEvents] = useState<RuntimeEvent[]>([]);
@@ -46,6 +50,9 @@ export default function AmbientPage() {
   }, []);
 
   const active = mode !== "home";
+  const workforce = useWorkforce(10_000, active);
+  const [floorOrigin, setFloorOrigin] = useState<DOMRect | null>(null);
+  const [floorOpen, setFloorOpen] = useState(false);
 
   useEffect(() => {
     if (!active) return;
@@ -117,11 +124,19 @@ export default function AmbientPage() {
 
       {active ? <JarvisDock events={events} /> : null}
 
+      {active ? (
+        <div className={styles.edgeRight}>
+          <div id="jarvis-edge-observer" className={styles.edgeObserver} />
+          <MiniOffice workforce={workforce} onOpen={(rect) => { setFloorOrigin(rect); setFloorOpen(true); }} />
+        </div>
+      ) : null}
+      {floorOpen ? <FloorScene workforce={workforce} origin={floorOrigin} onClose={() => setFloorOpen(false)} /> : null}
+
       {active ? null : (
         <div className={styles.controls}>
           <button type="button" onClick={() => switchMode("trading")}>TRADING</button>
           <button type="button" onClick={() => router.push("/work")}>WORK</button>
-          <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? "EXIT FULLSCREEN" : "FULLSCREEN"}</button>
+          <FullscreenButton className={styles.fsHome} />
         </div>
       )}
     </main>

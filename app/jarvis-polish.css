@@ -19,3 +19,58 @@ html { scroll-behavior: smooth; }
 .jarvis-status-line { position: relative; height: 2px; margin: 10px 0 8px; background: rgba(255, 255, 255, 0.07); }
 .jarvis-status-line i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, rgba(183, 31, 38, 0.3), #b71f26); }
 .jarvis-status-row p { margin: 6px 0 0; font-size: 10px; line-height: 1.6; color: #7d7d7d; letter-spacing: 0.02em; }
+
+/* ===================================================================
+   JARVIS shell tokens: gutters, safe areas, layers (one system for all modes)
+   =================================================================== */
+:root {
+  --jv-gutter: clamp(12px, 3.2vw, 32px);
+  --jv-safe-t: env(safe-area-inset-top, 0px);
+  --jv-safe-r: env(safe-area-inset-right, 0px);
+  --jv-safe-b: env(safe-area-inset-bottom, 0px);
+  --jv-safe-l: env(safe-area-inset-left, 0px);
+  /* Edge anchors: never closer than the gutter, never under the notch / rounded corners / home indicator. */
+  --jv-edge-t: max(var(--jv-gutter), var(--jv-safe-t));
+  --jv-edge-r: max(var(--jv-gutter), var(--jv-safe-r));
+  --jv-edge-b: max(var(--jv-gutter), var(--jv-safe-b));
+  --jv-edge-l: max(var(--jv-gutter), var(--jv-safe-l));
+  --jv-touch: 44px;
+  /* Layers */
+  --z-bg: 0; --z-orb: 1; --z-light: 1; --z-scene: 3; --z-controls: 30; --z-hud: 31; --z-mini: 32;
+  --z-floor: 900; --z-overlay: 1000; --z-sheet: 1100; --z-toast: 1200;
+}
+
+/* iOS: never inflate text on rotation; never let the page grow sideways. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html, body { max-width: 100%; overflow-x: clip; }
+body { overscroll-behavior-x: none; }
+
+/* iOS Safari zooms the whole page when a field under 16px gets focus (the page then
+   looks wider than the screen). On touch devices every field is at least 16px. */
+@media (pointer: coarse) {
+  input, textarea, select { font-size: max(16px, 1em) !important; }
+}
+
+/* Home / ambient shell sizing for mobile browser chrome. */
+.ambient-shell { min-height: 100vh; min-height: 100dvh; }
+.ambient-center { min-height: 100vh; min-height: 100dvh; }
+.ambient-identity { top: var(--jv-edge-t) !important; right: var(--jv-edge-r) !important; max-width: calc(100vw - var(--jv-edge-l) - var(--jv-edge-r) - 120px); }
+@media (max-width: 760px) {
+  .ambient-identity strong { font-size: 0.6rem; letter-spacing: 0.12em; }
+  .ambient-identity span { display: none; }
+}
+
+/* Immersive fallback (iPhone Safari has no element fullscreen): hide nonessential chrome. */
+html.jarvis-immersive .ambient-identity { opacity: 0; pointer-events: none; transition: opacity 0.3s ease; }
+
+/* Universal fullscreen control (icon only, 44px touch target). */
+.jv-fs { width: var(--jv-touch); height: var(--jv-touch); display: inline-grid; place-items: center; padding: 0; border-radius: 50%; cursor: pointer;
+  background: rgba(6, 6, 8, 0.55); border: 1px solid rgba(255, 255, 255, 0.08); color: #bdbdbd; transition: color 0.16s ease, border-color 0.16s ease; }
+.jv-fs:hover, .jv-fs:focus-visible { color: #fff; border-color: rgba(183, 31, 38, 0.5); outline: none; }
+
+/* Mini office anchor on pages outside the Home environment (e.g. Work). */
+.jv-edge-right { position: fixed; right: var(--jv-edge-r); bottom: var(--jv-edge-b); z-index: var(--z-mini); }
+/* Classic pages: global controls move to the bottom-left so the mini office owns the bottom-right. */
+.jarvis-global-controls { left: var(--jv-edge-l) !important; right: auto !important; bottom: var(--jv-edge-b) !important; align-items: center; z-index: var(--z-controls) !important; }
+.jarvis-global-controls .jv-fs { width: 34px; height: 34px; border-radius: 0; }
+@media (pointer: coarse) { .jarvis-global-controls button { min-height: var(--jv-touch); } .jarvis-global-controls .jv-fs { width: var(--jv-touch); height: var(--jv-touch); } }

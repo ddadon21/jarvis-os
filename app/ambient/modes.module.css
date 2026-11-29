@@ -85,3 +85,27 @@
 @keyframes askIn { from { opacity: 0; transform: scaleX(0.6); } to { opacity: 1; transform: none; } }
 .askLine { grid-template-columns: auto 1fr auto auto !important; }
 .askAnswer { max-height: 24vh; overflow-y: auto; }
+
+/* ===== Safe-area edge anchors (shared shell) ===== */
+.modeMark { top: var(--jv-edge-t) !important; left: var(--jv-edge-l) !important; z-index: var(--z-controls); }
+.modeButton { min-height: var(--jv-touch); }
+.controls { right: var(--jv-edge-r) !important; bottom: var(--jv-edge-b) !important; align-items: center; z-index: var(--z-controls); }
+.fsHome { width: 34px !important; height: 34px !important; border-radius: 0 !important; background: rgba(0, 0, 0, 0.46) !important; border: 1px solid rgba(255, 255, 255, 0.09) !important; color: #8b8b8b !important; }
+
+/* Bottom-right: Observer control above the mini office. */
+.edgeRight {
+  position: fixed; right: var(--jv-edge-r); bottom: var(--jv-edge-b); z-index: var(--z-mini);
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: none;
+}
+.edgeRight > * { pointer-events: auto; }
+.edgeObserver { display: flex; justify-content: flex-end; min-height: var(--jv-touch); }
+.edgeObserver:empty { display: none; }
+
+@media (pointer: coarse) {
+  .controls { opacity: 0.7; }
+  .controls button { min-height: var(--jv-touch); }
+  .fsHome { width: var(--jv-touch) !important; height: var(--jv-touch) !important; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .modeMark { top: var(--jv-edge-t) !important; }
+}

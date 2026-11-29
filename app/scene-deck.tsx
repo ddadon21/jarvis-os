@@ -39,6 +39,22 @@ export default function SceneDeck({ scenes, onSceneChange }: { scenes: Scene[]; 
 
   useEffect(() => { onSceneChange?.(active); }, [active, onSceneChange]);
 
+  // Phone keyboard: stop snapping while a field is focused and keep that field in view.
+  useEffect(() => {
+    const root = deck.current;
+    if (!root) return;
+    const onFocusIn = (event: FocusEvent) => {
+      const field = event.target as HTMLElement;
+      if (!field.matches("input, textarea, select")) return;
+      root.classList.add(styles.noSnap);
+      window.setTimeout(() => field.scrollIntoView({ block: "center", behavior: "smooth" }), 280);
+    };
+    const onFocusOut = () => root.classList.remove(styles.noSnap);
+    root.addEventListener("focusin", onFocusIn);
+    root.addEventListener("focusout", onFocusOut);
+    return () => { root.removeEventListener("focusin", onFocusIn); root.removeEventListener("focusout", onFocusOut); };
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;

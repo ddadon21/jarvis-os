@@ -1,0 +1,31 @@
+/* Mini office: a small isometric cluster. Desktop ~210px, phone ~168px with bigger agents. */
+.office {
+  position: relative; display: block; cursor: pointer; padding: 0; border: 0; background: none;
+  width: 210px; height: 128px; container-type: inline-size;
+  transition: transform 0.22s ease, filter 0.22s ease; -webkit-tap-highlight-color: transparent;
+}
+.office { filter: brightness(1.12); }
+.office:hover, .office:focus-visible { transform: translateY(-2px) scale(1.03); filter: brightness(1.3); outline: none; }
+.office:focus-visible .plate { box-shadow: 0 0 0 1px rgba(183, 31, 38, 0.6), 0 0 30px rgba(183, 31, 38, 0.18); }
+.plate {
+  position: absolute; left: 6%; right: 6%; top: 26%; bottom: 4%;
+  transform: perspective(300px) rotateX(58deg) rotateZ(-0deg);
+  background: radial-gradient(ellipse at 50% 50%, rgba(183, 31, 38, 0.24), rgba(18, 18, 24, 0.7) 58%, transparent 76%);
+  border-radius: 18px;
+}
+.slot { position: absolute; width: 70px; }
+.slot0 { left: 70px; top: 6px; }
+.slot1 { left: 8px; top: 34px; }
+.slot2 { left: 132px; top: 34px; }
+.slot3 { left: 70px; top: 58px; }
+.compact { width: 168px; height: 104px; }
+.compact .slot { width: 64px; }
+.compact .slot0 { left: 52px; top: 2px; }
+.compact .slot1 { left: 2px; top: 34px; }
+.compact .slot2 { left: 102px; top: 34px; }
+.badge {
+  position: absolute; top: 2px; left: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: #b71f26; color: #fff; font-size: 10px; line-height: 18px; text-align: center; box-shadow: 0 0 10px rgba(183, 31, 38, 0.7);
+}
+.loading { position: absolute; inset: 40% 45%; border-radius: 50%; background: rgba(183, 31, 38, 0.4); animation: wait 1.2s ease-in-out infinite; }
+@keyframes wait { 50% { opacity: 0.2; } }

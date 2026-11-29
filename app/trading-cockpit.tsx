@@ -216,6 +216,8 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
   commandSlot?: ReactNode;
 } = {}) {
   const [settingsSlot, setSettingsSlot] = useState<HTMLElement | null>(null);
+  const [edgeSlot, setEdgeSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setEdgeSlot(document.getElementById("jarvis-edge-observer")); }, []);
   const earnedFeed = useLifetimeEarned();
   useEffect(() => {
     // The settings window (bottom-left) publishes a slot; Trading fills it with its extra panels.
@@ -477,7 +479,7 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
     const observerPill = (
       <button
         type="button"
-        className={`${fl.observerControl} ${observerDocked ? fl.observerDocked : ""}`}
+        className={`${fl.observerControl} ${observerDocked && !edgeSlot ? fl.observerDocked : ""}`}
         onClick={() => void setWatching(!controlWatching)}
         disabled={!paired || !controllerToken}
         title={paired ? (controllerToken ? (controlWatching ? "Pause the Observer" : "Start the Observer") : "View only: control it from the PC browser") : "Pair the Observer first"}
@@ -549,7 +551,7 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
     return (
       <>
         {portal(telemetry)}
-        {observerDocked ? portal(observerPill) : null}
+        {observerDocked ? (edgeSlot ? createPortal(observerPill, edgeSlot) : portal(observerPill)) : null}
         {settingsSlot ? createPortal(settingsExtras, settingsSlot) : null}
         <TradingAccountManager
           onAccountChange={setSelectedAccount}

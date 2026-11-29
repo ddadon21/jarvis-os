@@ -6,6 +6,7 @@ import { loadJarvisState, saveJarvisState } from "../lib/jarvis-state";
 import { executeDesktopIntent, tryExecuteDesktopText, type DesktopIntent } from "../lib/jarvis-desktop-client";
 import { tryExecuteGoogleWorkspaceText } from "../lib/jarvis-google-client";
 import JarvisPresence from "./jarvis-presence";
+import FullscreenButton from "./fullscreen-button";
 
 export type JarvisVoiceState = "STANDBY" | "LISTENING" | "THINKING" | "SPEAKING" | "ERROR";
 
@@ -1164,9 +1165,7 @@ export default function JarvisVoiceProvider({ children }: { children: React.Reac
           <span className="global-dot" /> {voiceEnabled ? "VOICE ON" : "VOICE OFF"}
         </button>
         <button type="button" onClick={home ? goWork : goHome}>{home ? "WORK" : "HOME"}</button>
-        <button type="button" className={fullscreen ? "active" : ""} onClick={() => void toggleFullscreen()}>
-          {fullscreen ? "EXIT FULLSCREEN" : "FULLSCREEN"}
-        </button>
+        <FullscreenButton />
       </div>}
       {!home && voiceEnabled && (
         <div className={`jarvis-voice-status state-${voiceState.toLowerCase()}`}>

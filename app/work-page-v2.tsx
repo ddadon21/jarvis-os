@@ -21,6 +21,9 @@ import lifeStyles from "./life-cockpit.module.css";
 import { useJarvisVoice } from "./jarvis-voice";
 import WorkforcePanel from "./workforce-panel";
 import JarvisDock from "./jarvis-dock";
+import MiniOffice from "./mini-office";
+import FloorScene from "./floor-scene";
+import { useWorkforce } from "./use-workforce";
 import fl from "./floating.module.css";
 import {
   ChatMessage,
@@ -273,6 +276,9 @@ export default function WorkV2() {
   const SectorIcon = currentSector.icon;
   const jarvisVisualState = busy ? "THINKING" : voiceEnabled ? voiceState : "STANDBY";
   const runtimeEvents = systemStatus?.events ?? [];
+  const workforce = useWorkforce(15_000);
+  const [floorOrigin, setFloorOrigin] = useState<DOMRect | null>(null);
+  const [floorOpen, setFloorOpen] = useState(false);
   const tradingGoals = useMemo(() => (
     <section>
       <h3 style={{ margin: "0 0 10px", fontSize: 10, letterSpacing: ".24em", color: "#8b8f96", fontWeight: 400 }}>GOAL READINESS</h3>
@@ -564,6 +570,10 @@ export default function WorkV2() {
         </aside>
       </section>
       )}
+      <div className="jv-edge-right">
+        <MiniOffice workforce={workforce} onOpen={(rect) => { setFloorOrigin(rect); setFloorOpen(true); }} />
+      </div>
+      {floorOpen ? <FloorScene workforce={workforce} origin={floorOrigin} onClose={() => setFloorOpen(false)} /> : null}
     </main>
   );
 }
