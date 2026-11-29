@@ -7,6 +7,9 @@
 - Finances: real balances (Plaid via ChatGPT + screenshots) and the Experian report; credit-first next move.
 
 ## Waiting on Dwight (quick, on the PC)
+- Install Agent Reach in Claude Code on the PC (spare logins), then test one Zillow FSBO listing
+  (owner phone + description). If it works: add a nightly PC step that fills Owner Phone + description.
+- Install Observer 1.1.10 (laptop-screen fix + no Obsidian popup at startup).
 - Real Estate → Leads → "Allow reading Annie's sheet" (and enable the Google Sheets API if asked).
 - Install Observer 1.1.9 (fixes Ctrl+Alt+J on the laptop screen).
 - `python -m pip install -r leadgen\requirements.txt` (Lead Generator shows BLOCKED without pypdf).
@@ -21,8 +24,7 @@
 3. Company roles: Dwight = CEO/founder; who reports to whom; what reaches him directly.
 4. Two new trading agents: Strategy/indicator builder, Execution (live orders behind staged gates).
 5. Grok as a tool.
-6. Finances "Paste from ChatGPT" box so balances update without Claude.
-7. Retire the old /workforce page and the classic Work page leftovers.
+(Paste box: not wanted; use /finance-update. Clean-up: leave as is.)
 
 ## Dated
 - Mon Nov 30: live-trade test (fill, live P&L, exit).
