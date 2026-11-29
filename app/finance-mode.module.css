@@ -106,3 +106,23 @@
   .big { font-size: 24px; }
   .overview { gap: 22px; }
 }
+
+/* Credit score block */
+.scoreRow { display: flex; align-items: center; gap: 20px; margin-top: 4px; }
+.score { font-size: clamp(42px, 5vw, 60px); font-weight: 700; line-height: 1; color: #e0323c; text-shadow: 0 0 24px rgba(224, 50, 60, 0.35); font-variant-numeric: tabular-nums; }
+.scoreMeta { display: flex; flex-direction: column; gap: 5px; }
+.scoreMeta b { font-size: 10px; letter-spacing: 0.26em; color: #f2f2f2; }
+.scoreMeta small { font-size: 10px; color: #74787f; line-height: 1.5; }
+.bands { display: flex; gap: 3px; margin-top: 14px; }
+.bands span { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 7px; letter-spacing: 0.16em; color: #5d6167; overflow: hidden; white-space: nowrap; }
+.bands span i { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); }
+.bands span small { font-size: 7.5px; letter-spacing: 0.04em; }
+.bands .bandNow { color: #f2f2f2; }
+.bands .bandNow i { background: #e0323c; box-shadow: 0 0 8px rgba(224, 50, 60, 0.7); }
+.reportCard { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; padding: 11px 2px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+@media (max-width: 760px) {
+  .score { font-size: 42px; }
+  .bands span { font-size: 0; }
+  .bands span small { display: none; }
+  .bands .bandNow { font-size: 7px; }
+}

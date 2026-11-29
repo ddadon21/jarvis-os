@@ -8,6 +8,7 @@
  */
 import type { FinanceAccountState, FinanceLiabilityState, FinanceRuntimeState } from "./jarvis-runtime";
 import { cents, financeTotals } from "./finance-math";
+import { CREDIT_REPORT } from "./finance-credit";
 
 /* ───────── Truth layer ───────── */
 
@@ -26,7 +27,8 @@ export function accountTruth(account: FinanceAccountState, state: FinanceRuntime
   const at = Date.parse(account.balanceAsOf || account.balanceUpdatedAt || (source === "PLAID" ? state.asOf : "") || "");
   const age = Number.isFinite(at) ? now - at : Infinity;
   const day = Number.isFinite(at) ? new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
-  if (source === "PLAID") return age <= LIVE_MAX_AGE_MS ? { kind: "LIVE", label: "PLAID", detail: `Pulled from Plaid ${day}` } : { kind: "STALE", label: "STALE", detail: `Last Plaid pull ${day}` };
+  if (source === "PLAID") return age <= LIVE_MAX_AGE_MS ? { kind: "LIVE", label: "PLAID", detail: `Plaid balance (via ChatGPT) ${day}` } : { kind: "STALE", label: "STALE", detail: `Last Plaid pull ${day}` };
+  if (source === "REPORT") return age <= 35 * DAY ? { kind: "MANUAL", label: `REPORT · ${day.toUpperCase()}`, detail: `From your credit report ${day}` } : { kind: "STALE", label: "STALE", detail: `Credit report from ${day}; pull a new one` };
   if (source === "MANUAL") return age <= MANUAL_MAX_AGE_MS ? { kind: "MANUAL", label: `MANUAL · ${day.toUpperCase()}`, detail: `Entered from your screenshot ${day}` } : { kind: "STALE", label: "STALE", detail: `Manual entry from ${day}; send a new screenshot` };
   return { kind: "STALE", label: "OLD SNAPSHOT", detail: `Old snapshot (${state.source}); not refreshed` };
 }
@@ -116,11 +118,11 @@ export function creditUtilization(accounts: AccountView[]): CreditUtilization {
   return { used, limit, ratio: limit > 0 ? used / limit : 0, cardsWithoutLimit: cards.length - known.length };
 }
 
-/** No legitimate credit-score source is connected. Plaid does not provide one. */
-export const CREDIT_SCORE: { connected: false; label: string; detail: string } = {
-  connected: false,
-  label: "NOT CONNECTED",
-  detail: "No credit bureau or score provider is connected. JARVIS never estimates a score.",
+/** Credit score on record: from a real report Dwight supplied (lib/finance-credit.ts). Never estimated. */
+export const CREDIT_SCORE = {
+  connected: true as const,
+  label: String(CREDIT_REPORT.score),
+  detail: `${CREDIT_REPORT.model} · ${CREDIT_REPORT.bureau} · report of ${CREDIT_REPORT.asOf}`,
 };
 
 /* ───────── Goals ───────── */
@@ -216,16 +218,28 @@ export function financePlan(state: FinanceRuntimeState, goals: FinanceGoal[], no
     `Adjusted net worth: ${usd(totals.personalNetWorth)} (authorized-user balance ${usd(totals.authorizedUserBalance)} excluded)`,
     `APR known for ${ownCards.length - missingApr.length} of ${ownCards.length} balances`,
     `Transactions / income / spending: ${state.transactionHistory}`,
+    `Credit: ${CREDIT_REPORT.model} ${CREDIT_REPORT.score} (${CREDIT_REPORT.bureau}, ${CREDIT_REPORT.asOf}) · utilization ${CREDIT_REPORT.utilizationPct}% incl. authorized-user card`,
+    ...CREDIT_REPORT.unitemized.map((u) => `Not in net worth yet: ${u.name} (${u.note})`),
     goal && progress ? `Active goal: ${goal.name} ${goal.target != null ? usd(goal.target) : "(no target)"}${progress.remaining != null ? ` · ${usd(progress.remaining)} to go` : ""}` : "Active goal: none set",
   ];
 
   const moneyMoves: FinanceMove[] = [];
   if (overdue.length) {
-    const first = overdue[0];
+    const reported = overdue.reduce((sum, a) => sum + (a.liability?.pastDue ?? 0), 0);
+    const names = overdue.map((a) => `${a.institution === "CAPITAL ONE" ? "Capital One " : "RBFCU "}${a.name.toLowerCase()}`).join(" and ");
     moneyMoves.push({
-      title: `Bring ${first.name} current.`,
-      why: `Its due date (${first.liability?.due}) has passed with a balance on record. A late payment costs more than any other move here.`,
-      action: first.liability?.minimum ? `Pay at least the ${usd(first.liability.minimum)} minimum.` : "Pay at least the minimum shown by the card issuer.",
+      title: `Bring ${names} current${reported ? ` (${usd(reported)} reported past due)` : ""}.`,
+      why: `${overdue.length === 1 ? "It is" : "They are"} reported late on your credit report. Each new late mark costs more than any other move here, and stopping it is step one of rebuilding credit.`,
+      action: `Call each issuer, confirm the exact amount to bring the account current, and pay that first.${overdue.map((a) => (a.liability?.pastDue ? ` ${a.name}: ${usd(a.liability.pastDue)} reported.` : "")).join("")} Then turn on autopay for the minimum.`,
+    });
+  }
+  const overLimit = ownCards.filter((a) => a.limit && a.current > a.limit);
+  if (overLimit.length) {
+    const gap = overLimit.reduce((sum, a) => sum + (a.current - (a.limit ?? 0)), 0);
+    moneyMoves.push({
+      title: `Get ${overLimit.length === 1 ? overLimit[0].name.toLowerCase() : `${overLimit.length} cards`} back under the limit (${usd(gap)} over).`,
+      why: "Over-limit balances hurt your score the most after late payments, and they can trigger fees.",
+      action: overLimit.map((a) => `${a.name}: pay ${usd(a.current - (a.limit ?? 0))} to reach the limit.`).join(" "),
     });
   }
   if (ownCards.length && !missingApr.length) {

@@ -12,6 +12,7 @@ import {
   type AccountView, type FinanceGoal, type Scope, type Truth,
 } from "../lib/finance-model";
 import { getSupabaseBrowserClient } from "../lib/supabase-browser";
+import { CREDIT_REPORT, CREDIT_STALE_DAYS, SCORE_BANDS, creditReportAgeDays, scoreBand } from "../lib/finance-credit";
 import SceneDeck from "./scene-deck";
 import JarvisOverlay from "./jarvis-overlay";
 import AskJarvis from "./ask-jarvis";
@@ -171,13 +172,14 @@ export default function FinanceMode() {
           </div>
         ) : null}
         <small className={f.fresh}>{freshness}</small>
+        {CREDIT_REPORT.unitemized.length ? <small className={f.fresh}>Not included yet: {CREDIT_REPORT.unitemized.map((u) => u.name).join(", ")} (balance unknown)</small> : null}
       </div>
 
       <dl className={f.secondary}>
         <div><dt>CASH</dt><dd>{usd(overview.liquidity)}</dd><small>{overview.availableCash != null ? `${usd(overview.availableCash)} available` : "bank balances"}</small></div>
         <div><dt>DEBT</dt><dd>{usd(overview.personalDebt)}</dd><small>yours · AU excluded</small></div>
         <div><dt>30D NET FLOW</dt><dd className={f.muted}>NOT TRACKED</dd><small>transactions not connected</small></div>
-        <div><dt>CREDIT</dt><dd className={f.muted}>{CREDIT_SCORE.label}</dd><small>{util ? `${pct(util.ratio)} utilization` : "no score source"}</small></div>
+        <div><dt>CREDIT</dt><dd className={f.neg}>{CREDIT_SCORE.label}</dd><small>{scoreBand(CREDIT_REPORT.score).label.toLowerCase()} · {CREDIT_REPORT.utilizationPct}% used</small></div>
       </dl>
 
       <section className={f.trend} aria-label="Net worth trend">
@@ -275,22 +277,50 @@ export default function FinanceMode() {
         <span className={s.kicker}>FINANCE</span>
         <h2 className={s.sceneTitle}>CREDIT + DEBT</h2>
       </header>
-      <div className={f.creditGrid}>
-        <section className={s.block}>
-          <h3>CREDIT SCORE</h3>
-          <strong className={f.bigMuted}>{CREDIT_SCORE.label}</strong>
-          <p className={s.note}>{CREDIT_SCORE.detail} A bureau or score provider can be connected later; bank links like Plaid don&apos;t supply a score.</p>
-        </section>
-        <section className={s.block}>
-          <h3>UTILIZATION</h3>
-          {util ? (
-            <>
-              <strong className={f.big}>{pct(util.ratio)}</strong>
-              <p className={s.note}>{usd(util.used)} of {usd(util.limit)} across cards with a known limit{util.cardsWithoutLimit ? ` · ${util.cardsWithoutLimit} card(s) have no limit on record` : ""}.</p>
-            </>
-          ) : <p className={s.note}>No card limits on record, so utilization can&apos;t be calculated.</p>}
-        </section>
-      </div>
+      <section className={s.block}>
+        <h3>CREDIT SCORE · {CREDIT_REPORT.model.toUpperCase()} · {CREDIT_REPORT.bureau.toUpperCase()}</h3>
+        <div className={f.scoreRow}>
+          <strong className={f.score}>{CREDIT_REPORT.score}</strong>
+          <span className={f.scoreMeta}>
+            <b>{scoreBand(CREDIT_REPORT.score).label}</b>
+            <small>Report of {shortDate(CREDIT_REPORT.asOf)}{creditReportAgeDays(CREDIT_REPORT) > CREDIT_STALE_DAYS ? " · STALE, pull a new one" : ""} · {CREDIT_REPORT.source}</small>
+          </span>
+        </div>
+        <div className={f.bands} aria-label="Score bands">
+          {SCORE_BANDS.map((band) => (
+            <span key={band.label} className={band.label === scoreBand(CREDIT_REPORT.score).label ? f.bandNow : ""} style={{ flex: band.max - band.min }}>
+              <i />{band.label}<small>{band.min}–{band.max}</small>
+            </span>
+          ))}
+        </div>
+      </section>
+
+      <dl className={s.telemetry}>
+        <div><dt>UTILIZATION</dt><dd className={f.neg}>{CREDIT_REPORT.utilizationPct}%</dd></div>
+        <div><dt>REPORTED BALANCES</dt><dd>{usd(CREDIT_REPORT.totalBalances)}</dd></div>
+        <div><dt>AVAILABLE CREDIT</dt><dd>{usd(CREDIT_REPORT.availableCredit)}</dd></div>
+        <div><dt>PAST DUE</dt><dd className={f.neg}>{usd(CREDIT_REPORT.pastDue.reduce((n, p) => n + p.amount, 0))}</dd></div>
+      </dl>
+      <p className={s.note}>{CREDIT_REPORT.openAccounts} open accounts · oldest {CREDIT_REPORT.oldestAccount} · {CREDIT_REPORT.inquiries} credit checks · {CREDIT_REPORT.collections} collections. Utilization includes the authorized-user card{util ? `; your own cards with a limit: ${pct(util.ratio)}` : ""}.</p>
+
+      <section className={s.block}>
+        <h3>CARDS ON THE REPORT</h3>
+        {CREDIT_REPORT.cards.map((c) => (
+          <div key={c.name} className={f.reportCard}>
+            <span className={f.accountId}><small>{c.note.toUpperCase()}</small><strong>{c.name}</strong></span>
+            <span className={f.accountValue}><b className={c.balance > c.limit ? f.neg : ""}>{usd(c.balance)}</b><small>of {usd(c.limit)}</small></span>
+            <span className={`${s.bar} ${f.rowBar}`}><i style={{ width: `${Math.min(100, (c.balance / c.limit) * 100)}%` }} /></span>
+          </div>
+        ))}
+      </section>
+
+      <section className={s.block}>
+        <h3>PAYMENT HISTORY</h3>
+        {CREDIT_REPORT.late.map((l) => (
+          <div className={s.lineRow} key={l.account}><span className={s.meta}>{/on time/i.test(l.issue) ? "OK" : "LATE"}</span><strong>{l.account}</strong><span className={/on time/i.test(l.issue) ? "" : f.neg}>{l.issue}</span></div>
+        ))}
+        <p className={s.note}>Past-due amounts are as reported ({CREDIT_REPORT.pastDue.map((p) => `${p.account} ${usd(p.amount)}`).join(", ")}), not necessarily today&apos;s amount to bring them current. Confirm with each issuer before paying.</p>
+      </section>
 
       <section className={s.block}>
         <h3>TOTAL DEBT · {usd(overview.personalDebt)}</h3>

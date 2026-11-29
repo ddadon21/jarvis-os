@@ -318,7 +318,7 @@ export type FinanceAccountState = {
   balanceAsOf?: string | null;
   balanceFreshness?: string;
   /** Where this account's numbers came from: PLAID (pulled), MANUAL (Dwight's screenshot/entry), SNAPSHOT (old import). */
-  dataSource?: "PLAID" | "MANUAL" | "SNAPSHOT";
+  dataSource?: "PLAID" | "MANUAL" | "SNAPSHOT" | "REPORT";
   /** Last four digits only; full numbers are never stored. */
   last4?: string | null;
   /** Issuer status shown on the account, e.g. RESTRICTED. */
@@ -334,6 +334,9 @@ export type FinanceLiabilityState = {
   statementDate?: string | null;
   lastPaymentDate?: string | null;
   isOverdue?: boolean;
+  /** Past-due amount as reported (e.g. by the credit bureau); confirm with the issuer before paying. */
+  pastDue?: number | null;
+  note?: string | null;
 };
 
 export type FinanceGoalState = {

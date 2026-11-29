@@ -83,7 +83,7 @@ test('new import replaces stale snapshot cache but preserves newer account updat
   assert.equal(next.metrics.liquidity, expected.liquidity);
   assert.equal(next.asOf, FINANCE_IMPORT.asOf);
   assert.equal(next.accounts.find(a => a.key === 'bofa-business').available, FINANCE_IMPORT.accounts.find(a => a.key === 'bofa-business').available);
-  assert.equal(next.accounts[0].balanceFreshness, 'unknown');
+  assert.equal(next.accounts[0].balanceFreshness, FINANCE_IMPORT.accounts[0].balanceFreshness);
   const newer = { ...FINANCE_IMPORT, mode: 'DIRECT', asOf: new Date(Date.parse(FINANCE_IMPORT.asOf) + 86_400_000).toISOString(), accounts: [{ ...FINANCE_IMPORT.accounts[0], current: 1000 }] };
   const kept = await runtime(newer).getOrSeedFinanceState();
   assert.equal(kept.mode, 'DIRECT');
