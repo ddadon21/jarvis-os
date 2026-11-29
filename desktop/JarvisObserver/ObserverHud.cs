@@ -75,6 +75,33 @@ internal sealed class ObserverHud : Form
 
     protected override bool ShowWithoutActivation => true;
 
+    /// <summary>
+    /// The saved position can belong to a monitor that is no longer plugged in (laptop on its own).
+    /// Whenever the HUD appears or the displays change, bring it back onto a visible screen.
+    /// The saved position is kept, so it returns to the monitor next time that monitor is there.
+    /// </summary>
+    private void EnsureOnScreen()
+    {
+        if (IsDisposed) return;
+        var grip = new Rectangle(Left, Top, Math.Min(Width, 120), 30);
+        var visible = Screen.AllScreens.Any(screen => screen.WorkingArea.IntersectsWith(grip) && Rectangle.Intersect(screen.WorkingArea, grip).Width >= 40 && Rectangle.Intersect(screen.WorkingArea, grip).Height >= 20);
+        if (visible) return;
+        var area = (Screen.PrimaryScreen ?? Screen.AllScreens[0]).WorkingArea;
+        Location = new Point(area.Right - Width - 24, area.Top + 80);
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        if (Visible) EnsureOnScreen();
+        base.OnVisibleChanged(e);
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (IsDisposed) return;
+        try { BeginInvoke(EnsureOnScreen); } catch (InvalidOperationException) { }
+    }
+
     protected override CreateParams CreateParams
     {
         get
@@ -91,12 +118,14 @@ internal sealed class ObserverHud : Form
         base.OnHandleCreated(e);
         RegisterHotKey(Handle, HotkeyToggle, ModControl | ModAlt | ModNoRepeat, (uint)Keys.J);
         RegisterHotKey(Handle, HotkeyOpenJarvis, ModControl | ModAlt | ModNoRepeat, (uint)Keys.K);
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
 
     protected override void OnHandleDestroyed(EventArgs e)
     {
         UnregisterHotKey(Handle, HotkeyToggle);
         UnregisterHotKey(Handle, HotkeyOpenJarvis);
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         base.OnHandleDestroyed(e);
     }
 

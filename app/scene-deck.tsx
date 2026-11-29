@@ -24,18 +24,31 @@ export default function SceneDeck({ scenes, onSceneChange, goRef }: { scenes: Sc
   useEffect(() => { if (goRef) goRef.current = go; }, [go, goRef]);
 
   useEffect(() => {
+    // The active scene is the one under the middle of the screen, so scenes taller than the
+    // screen (Explore, Review, Account) stay sharp while you scroll through them.
     const root = deck.current;
     if (!root) return;
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) {
-          const index = Number((entry.target as HTMLElement).dataset.index);
-          setActive(index);
-        }
-      }
-    }, { root, threshold: 0.55 });
-    refs.current.forEach((node) => node && observer.observe(node));
-    return () => observer.disconnect();
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const box = root.getBoundingClientRect();
+      const mid = box.top + box.height / 2;
+      const index = refs.current.findIndex((node) => {
+        if (!node) return false;
+        const rect = node.getBoundingClientRect();
+        return rect.top <= mid && rect.bottom > mid;
+      });
+      if (index >= 0) setActive(index);
+    };
+    const onScroll = () => { if (!frame) frame = window.requestAnimationFrame(measure); };
+    measure();
+    root.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      root.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
   }, [scenes.length]);
 
   useEffect(() => { onSceneChange?.(active); }, [active, onSceneChange]);
