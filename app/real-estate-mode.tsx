@@ -26,7 +26,7 @@ const DEALS_KEY = "jarvis-real-estate-deals-v1";
 /* Where the nightly lead run works (it reports back by email; JARVIS can't read these sheets). */
 const MASTER_SHEET = "https://claude.ai/artifact/MhrA1b7tcEP25nWeHbAuA7";
 const ANNIE_SHEET = "https://docs.google.com/spreadsheets/d/1-1kW5dCvwWapZnBbexlku14jlTFTe5W52UKf4FDocak";
-const NIGHTLY_SCHEDULE = "1:41 AM ET";
+const NIGHTLY_SCHEDULE = "5:47 AM ET";
 
 type Deal = SavedDeal & { sourceLeadKey?: string; notes?: string };
 type LeadsPayload = {

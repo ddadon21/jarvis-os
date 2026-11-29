@@ -24,7 +24,7 @@ Read this whole file, then the "Lead Agent Notes" tab, before doing anything.
   Proposed lessons are only suggestions until Dwight marks them approved.
 - **Where the nightly run happens:** a scheduled task that wakes Dwight's Claude Code
   session (the one that holds the Claude Docs, Google Sheets, Gmail and Zillow connectors),
-  01:41 New York time. A fresh scheduled session has no Claude Docs connector, so it can't
+  5:47 AM New York time (draft ready by about 6:30). A fresh scheduled session has no Claude Docs connector, so it can't
   reach the master.
 
 ## Daily deliverable
