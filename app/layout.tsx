@@ -40,6 +40,8 @@ export const viewport: Viewport = {
   themeColor: "#020305",
   width: "device-width",
   initialScale: 1,
+  // Stops iPhone's zoom-on-tap for small text fields; pinch-to-zoom still works (iOS 10+).
+  maximumScale: 1,
   viewportFit: "cover",
 };
 

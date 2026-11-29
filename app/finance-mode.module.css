@@ -94,4 +94,15 @@
   .roadmap li { grid-template-columns: minmax(0, 1fr); }
   .roadmap small { grid-column: 1; }
 }
-@media (pointer: coarse) { .select { font-size: 16px; } }
+@media (pointer: coarse) { .select { font-size: 13px; } }
+
+/* Phone: a little smaller and more proportionate. */
+@media (max-width: 760px) {
+  .hero > strong { font-size: 36px; }
+  .secondary dd { font-size: 15px; }
+  .accountId strong, .accountValue b { font-size: 12.5px; }
+  .account, .debt, .goal { padding: 10px 2px; }
+  .nextMove strong, .move strong { font-size: 15px; }
+  .big { font-size: 24px; }
+  .overview { gap: 22px; }
+}

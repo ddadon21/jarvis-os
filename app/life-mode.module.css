@@ -218,7 +218,7 @@
   .iconLink { width: var(--jv-touch, 44px); height: var(--jv-touch, 44px); }
   .engage { min-height: var(--jv-touch, 44px); }
   .kinds button { min-height: var(--jv-touch, 44px); }
-  .orderInput, .missionDetail textarea, .fieldRow input, .reviewField textarea, .reviewField input, .reviewField select, .lengthPick select { font-size: 16px; }
+  .orderInput, .missionDetail textarea, .fieldRow input, .reviewField textarea, .reviewField input, .reviewField select, .lengthPick select { font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .focusMode, .toast { animation: none; }
@@ -227,3 +227,22 @@
 
 /* Desktop: the insight column starts below the current-state strip (top right). */
 @media (min-width: 901px) { .todaySide { padding-top: clamp(96px, 15vh, 150px); } }
+
+/* Phone: a little smaller and more proportionate. */
+@media (max-width: 760px) {
+  .identity h1 { font-size: 26px; margin: 4px 0 8px; }
+  .identity p { font-size: 11px; line-height: 1.75; }
+  .orderList li { padding: 10px 0; }
+  .orderList li p, .missionTitle strong { font-size: 12px; }
+  .next strong { font-size: 15px; margin: 8px 0 14px; }
+  .telemetry dd { font-size: 15px; }
+  .insight blockquote { font-size: 13px; margin: 8px 0 16px; }
+  .insight p { font-size: 11px; }
+  .sceneTitle { font-size: 21px; }
+  .destinations button { font-size: 13px; padding: 13px 2px; }
+  .place p, .missionDetail p { font-size: 11px; }
+  .placeHead strong, .lineRow strong { font-size: 12px; }
+  .today, .column { gap: 26px; }
+  .todayMain, .todaySide { gap: 26px; }
+  .timer { font-size: 64px; }
+}
