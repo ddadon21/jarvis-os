@@ -1,0 +1,67 @@
+/* Home is the master environment; modes transform it (orb recedes, red room light, data in front). */
+.orbStage { transition: transform 1.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 1.2s ease, filter 1.2s ease; transform-origin: center; }
+.orbStageActive { transform: translateY(-15vh) scale(0.86); opacity: 0.78; filter: brightness(0.9); }
+
+.homeInfo { transition: opacity 0.6s ease, transform 0.6s ease; }
+.homeInfoHidden { opacity: 0; transform: translateY(12px); pointer-events: none; }
+
+/* Low red ambient light: lives in the room (edges, depth, behind Jarvis), never on the UI. */
+.redRoom {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity 1.6s ease;
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 30%, rgba(183, 31, 38, 0.13), transparent 70%),
+    radial-gradient(ellipse 50% 60% at 0% 100%, rgba(120, 12, 18, 0.16), transparent 70%),
+    radial-gradient(ellipse 45% 55% at 100% 0%, rgba(120, 12, 18, 0.12), transparent 70%),
+    radial-gradient(ellipse 40% 50% at 100% 100%, rgba(90, 8, 14, 0.12), transparent 70%);
+  box-shadow: inset 0 0 220px rgba(95, 6, 12, 0.32);
+}
+.redRoomOn { opacity: 1; }
+/* Trading: slightly sharper, more analytical light behind the data. */
+.redRoomTrading { background:
+    radial-gradient(ellipse 34% 26% at 50% 26%, rgba(183, 31, 38, 0.16), transparent 72%),
+    radial-gradient(ellipse 70% 30% at 50% 62%, rgba(140, 16, 24, 0.07), transparent 75%),
+    radial-gradient(ellipse 50% 60% at 0% 100%, rgba(120, 12, 18, 0.15), transparent 70%),
+    radial-gradient(ellipse 45% 55% at 100% 0%, rgba(120, 12, 18, 0.11), transparent 70%); }
+
+.modeMark { position: fixed; top: 26px; left: 30px; z-index: 4; display: flex; align-items: center; gap: 10px; font-size: 0.62rem; letter-spacing: 0.24em; color: #8a8a8a; opacity: 0; transition: opacity 0.8s ease 0.4s; }
+.modeMark b { color: #f2f2f2; font-weight: 600; }
+.modeMark i { width: 6px; height: 6px; border-radius: 50%; background: #b71f26; box-shadow: 0 0 8px rgba(183, 31, 38, 0.8); }
+.modeMarkOn { opacity: 1; }
+
+.layer { position: fixed; inset: 0; z-index: 3; overflow-y: auto; pointer-events: none; opacity: 0; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 84px); mask-image: linear-gradient(to bottom, transparent 0, #000 84px); }
+.layerOn { pointer-events: auto; opacity: 1; }
+.layerInner { max-width: 1100px; margin: 0 auto; padding: 31vh 24px 150px; display: flex; flex-direction: column; gap: 28px; }
+.layerOn .layerInner > * { animation: materialize 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.layerOn .layerInner > *:nth-child(1) { animation-delay: 0.35s; }
+.layerOn .layerInner > *:nth-child(2) { animation-delay: 0.45s; }
+.layerOn .layerInner > *:nth-child(3) { animation-delay: 0.55s; }
+.layerOn .layerInner > *:nth-child(4) { animation-delay: 0.65s; }
+.layerOn .layerInner > *:nth-child(5) { animation-delay: 0.75s; }
+.layerOn .layerInner > *:nth-child(n + 6) { animation-delay: 0.85s; }
+@keyframes materialize { from { opacity: 0; transform: translateY(14px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+
+.controls { position: fixed; right: 18px; bottom: 18px; z-index: 40; display: flex; gap: 6px; opacity: 0.35; transition: opacity 0.2s ease; }
+.controls:hover, .controls:focus-within { opacity: 1; }
+.controls button { border: 1px solid rgba(255, 255, 255, 0.09); background: rgba(0, 0, 0, 0.46); color: #8b8b8b; padding: 0.55rem 0.8rem; font: inherit; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.12em; cursor: pointer; }
+.controls button:hover { color: #efefef; border-color: rgba(183, 31, 38, 0.42); }
+
+.ask { width: min(620px, 100%); margin: 0 auto; }
+.askLine { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+.askLine input { background: transparent; border: 0; outline: 0; color: #f2f2f2; font: inherit; font-size: 0.78rem; letter-spacing: 0.06em; }
+.askLine input::placeholder { color: #6e6e6e; letter-spacing: 0.14em; }
+.askLine button { background: none; border: 0; color: #b71f26; cursor: pointer; padding: 2px; }
+.askLine button:disabled { opacity: 0.35; cursor: default; }
+.askDot { width: 8px; height: 8px; border-radius: 50%; background: #b71f26; box-shadow: 0 0 10px rgba(183, 31, 38, 0.8); }
+.askAnswer { margin: 12px 4px 0; color: #cfcfcf; font-size: 0.78rem; line-height: 1.6; white-space: pre-wrap; }
+
+@media (max-width: 760px) {
+  .orbStageActive { transform: translateY(-20vh) scale(0.7); }
+  .layerInner { padding-top: 26vh; padding-bottom: 210px; }
+  .modeMark { top: 20px; left: 16px; }
+  .controls { right: 10px; bottom: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .orbStage, .homeInfo, .redRoom, .layerOn .layerInner > * { transition: none; animation: none; }
+}
+
+.orbStageActive :global(.jarvis-presence-label) { opacity: 0; transition: opacity 0.6s ease; }

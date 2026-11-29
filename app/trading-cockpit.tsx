@@ -205,7 +205,7 @@ function signed(value: number | null | undefined) {
   return value > 0 ? `+${text}` : value < 0 ? `-${text}` : text;
 }
 
-export default function TradingCockpit({ floating = false, calendarExtra }: { floating?: boolean; calendarExtra?: ReactNode } = {}) {
+export default function TradingCockpit({ floating = false, calendarExtra, observerDocked = false }: { floating?: boolean; calendarExtra?: ReactNode; /** Observer pill sits bottom-right instead of with the other buttons. */ observerDocked?: boolean } = {}) {
   const [panel, setPanel] = useState<AccountPanel>(null);
   const [settingsSlot, setSettingsSlot] = useState<HTMLElement | null>(null);
   const earnedFeed = useLifetimeEarned();
@@ -487,8 +487,25 @@ export default function TradingCockpit({ floating = false, calendarExtra }: { fl
       </>
     );
 
+    const observerPill = (
+      <button
+        type="button"
+        className={`${fl.observerPill} ${observerDocked ? fl.observerDocked : ""}`}
+        onClick={() => void setWatching(!controlWatching)}
+        disabled={!paired || !controllerToken}
+        title={paired ? (controllerToken ? (controlWatching ? "Pause the Observer" : "Start the Observer") : "View only: control it from the PC browser") : "Pair the Observer first"}
+        aria-label={controlWatching ? "Pause observer" : "Start observer"}
+      >
+        {controlWatching ? <Pause size={14} /> : <Play size={14} />}
+        {online ? <Wifi size={14} className={fl.observerOn} /> : <WifiOff size={14} className={fl.observerOff} />}
+        <span>{online ? age(link?.lastHeartbeatAt) : paired ? "offline" : "not paired"}</span>
+      </button>
+    );
+    const docked = typeof document !== "undefined" && observerDocked ? createPortal(<div className={fl.palette}>{observerPill}</div>, document.body) : null;
+
     return (
       <>
+        {docked}
         {/* Live trade strip: under the company name, like the Observer overlay */}
         <div className={`${fl.liveStrip} ${show && status === "OPEN" ? fl.liveOpen : ""}`} aria-live="polite">
           <div className={fl.liveHead}>
@@ -555,18 +572,7 @@ export default function TradingCockpit({ floating = false, calendarExtra }: { fl
         </div>
 
         <div className={fl.chips}>
-          <button
-            type="button"
-            className={fl.observerPill}
-            onClick={() => void setWatching(!controlWatching)}
-            disabled={!paired || !controllerToken}
-            title={paired ? (controllerToken ? (controlWatching ? "Pause the Observer" : "Start the Observer") : "View only: control it from the PC browser") : "Pair the Observer first"}
-            aria-label={controlWatching ? "Pause observer" : "Start observer"}
-          >
-            {controlWatching ? <Pause size={14} /> : <Play size={14} />}
-            {online ? <Wifi size={14} className={fl.observerOn} /> : <WifiOff size={14} className={fl.observerOff} />}
-            <span>{online ? age(link?.lastHeartbeatAt) : paired ? "offline" : "not paired"}</span>
-          </button>
+          {observerDocked ? null : observerPill}
           <button type="button" className={fl.chip} onClick={() => setPanel("calendar")}><CalendarDays size={14} /> CALENDAR</button>
           <button type="button" className={fl.chip} onClick={() => setPanel("journal")}><NotebookPen size={14} /> REVIEW TRADE</button>
           <button type="button" className={fl.chip} onClick={() => setPanel("edit")}><Pencil size={14} /> EDIT ACCOUNT</button>

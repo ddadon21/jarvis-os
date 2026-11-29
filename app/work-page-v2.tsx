@@ -129,7 +129,7 @@ type StreamMeta = {
 const StableFinanceCockpit = memo(FinanceCockpitV2);
 const StableTradingCockpit = memo(TradingCockpit);
 /** Domains already on the new floating stage (the rest keep the classic layout until redone). */
-const FLOATING_DOMAINS: string[] = ["TRADING"];
+const FLOATING_DOMAINS: string[] = [];
 const StableLifeCockpit = memo(LifeCockpit);
 const StableWorkforcePanel = memo(WorkforcePanel);
 const StableObsidianBridgePanel = memo(ObsidianBridgePanel);

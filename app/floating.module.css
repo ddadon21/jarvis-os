@@ -161,7 +161,25 @@
   .tabs { gap: 16px; }
   .money { gap: 26px; }
   .liveStrip { position: static; margin: 0 auto 4px; grid-template-columns: repeat(2, auto); }
-  .dock { position: static; flex-direction: row; align-items: center; justify-content: center; margin: 22px auto 0; }
-  .miniFloor { width: 190px; }
+  .dock { left: 10px; bottom: 10px; flex-direction: row; align-items: flex-end; gap: 8px; }
+  .miniFloor { width: auto; padding: 8px 10px; }
+  .miniFloor small { margin-bottom: 4px; }
+  .miniAgents { flex-direction: row; gap: 6px; }
+  .miniAgent { font-size: 0; gap: 0; }
+  .settingsButton { width: 38px; height: 38px; }
   .day { min-width: 70px; }
+}
+
+.observerDocked { position: fixed; right: 20px; bottom: 66px; z-index: 30; background: rgba(8, 9, 12, 0.82); }
+@media (max-width: 760px) { .observerDocked { right: 10px; bottom: 50px; padding: 7px 11px; } }
+
+/* Color tokens for floating data when used outside .stage (e.g. Home modes). */
+.palette {
+  --fl-red: #e0323c;
+  --fl-red-dim: rgba(224, 50, 60, 0.35);
+  --fl-text: #eef0f2;
+  --fl-muted: #8b8f96;
+  --fl-faint: rgba(255, 255, 255, 0.05);
+  --fl-green: #39d98a;
+  color: var(--fl-text);
 }

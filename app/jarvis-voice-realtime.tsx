@@ -1158,7 +1158,8 @@ export default function JarvisVoiceProvider({ children }: { children: React.Reac
   return (
     <JarvisVoiceContext.Provider value={value}>
       {children}
-      <div className={`jarvis-global-controls ${home ? "ambient-controls" : ""}`}>
+      {/* Home draws its own quiet controls (no voice on/off: Jarvis is simply present). */}
+      {home ? null : <div className="jarvis-global-controls">
         <button type="button" className={voiceEnabled ? "active" : ""} onClick={toggleVoice}>
           <span className="global-dot" /> {voiceEnabled ? "VOICE ON" : "VOICE OFF"}
         </button>
@@ -1166,7 +1167,7 @@ export default function JarvisVoiceProvider({ children }: { children: React.Reac
         <button type="button" className={fullscreen ? "active" : ""} onClick={() => void toggleFullscreen()}>
           {fullscreen ? "EXIT FULLSCREEN" : "FULLSCREEN"}
         </button>
-      </div>
+      </div>}
       {!home && voiceEnabled && (
         <div className={`jarvis-voice-status state-${voiceState.toLowerCase()}`}>
           <JarvisPresence state={voiceState} variant="mini" label="JARVIS" />
