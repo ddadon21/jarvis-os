@@ -22,3 +22,4 @@ leadgen/out/
 __pycache__/
 leadgen/inbox/*
 !leadgen/inbox/.gitkeep
+ui-check/
