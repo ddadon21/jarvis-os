@@ -448,7 +448,7 @@ export default function WorkV2() {
             ))}
           </nav>
           <div className={fl.content}>
-            <StableTradingCockpit floating calendarExtra={tradingGoals} />
+            <StableTradingCockpit floating statusSlot={tradingGoals} />
             <form className="command-box" style={{ margin: "8px auto 0" }} onSubmit={sendMessage}>
               <button type="button" className={voiceEnabled ? "command-mic active" : "command-mic"} aria-label={voiceEnabled ? "Turn Jarvis voice off" : "Start Jarvis voice"} onClick={toggleVoice}>
                 <Mic size={18} />

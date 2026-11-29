@@ -28,8 +28,8 @@
 .modeMark i { width: 6px; height: 6px; border-radius: 50%; background: #b71f26; box-shadow: 0 0 8px rgba(183, 31, 38, 0.8); }
 .modeMarkOn { opacity: 1; }
 
-.layer { position: fixed; inset: 0; z-index: 3; overflow-y: auto; pointer-events: none; opacity: 0; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 84px); mask-image: linear-gradient(to bottom, transparent 0, #000 84px); }
-.layerOn { pointer-events: auto; opacity: 1; }
+.layer { position: fixed; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; opacity: 0; transform: translateY(14px); transition: opacity 0.5s ease 0.25s, transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) 0.25s; }
+.layerOn { pointer-events: auto; opacity: 1; transform: none; }
 .layerInner { max-width: 1100px; margin: 0 auto; padding: 31vh 24px 150px; display: flex; flex-direction: column; gap: 28px; }
 .layerOn .layerInner > * { animation: materialize 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .layerOn .layerInner > *:nth-child(1) { animation-delay: 0.35s; }
@@ -65,3 +65,23 @@
 }
 
 .orbStageActive :global(.jarvis-presence-label) { opacity: 0; transition: opacity 0.6s ease; }
+
+/* Compact mode switcher (top-left): JARVIS · MODE, opens a quiet list. */
+.modeMark { pointer-events: none; }
+.modeMarkOn { pointer-events: auto; }
+.modeButton { display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 4px 0; cursor: pointer; font: inherit; font-size: 0.62rem; letter-spacing: 0.24em; color: #8a8a8a; }
+.modeButton i { width: 6px; height: 6px; border-radius: 50%; background: #b71f26; box-shadow: 0 0 8px rgba(183, 31, 38, 0.8); }
+.modeButton b { color: #f2f2f2; font-weight: 600; }
+.modeButton:hover { color: #d8d8d8; }
+.modeMenu { position: absolute; top: 28px; left: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 4px; min-width: 150px; background: rgba(6, 6, 8, 0.92); border-left: 1px solid rgba(183, 31, 38, 0.45); backdrop-filter: blur(8px); animation: menuIn 0.18s ease-out; }
+.modeMenu button { text-align: left; background: none; border: 0; cursor: pointer; padding: 7px 12px; font: inherit; font-size: 0.6rem; letter-spacing: 0.24em; color: #8a8a8a; transition: color 0.15s ease; }
+.modeMenu button:hover, .modeMenu .modeCurrent { color: #f2f2f2; }
+@keyframes menuIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+/* JARVIS command: resting "● JARVIS", expands into a command line. */
+.commandRest { align-self: center; display: inline-flex; align-items: center; gap: 10px; background: none; border: 0; cursor: pointer; padding: 8px 14px; font: inherit; font-size: 0.66rem; letter-spacing: 0.32em; color: #9a9a9a; transition: color 0.18s ease, letter-spacing 0.22s ease; }
+.commandRest:hover { color: #f2f2f2; letter-spacing: 0.36em; }
+.askOpen { animation: askIn 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes askIn { from { opacity: 0; transform: scaleX(0.6); } to { opacity: 1; transform: none; } }
+.askLine { grid-template-columns: auto 1fr auto auto !important; }
+.askAnswer { max-height: 24vh; overflow-y: auto; }

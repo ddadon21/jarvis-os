@@ -1,0 +1,47 @@
+/* JARVIS scene system: viewport-sized scenes that snap; the room behind stays fixed. */
+.deck {
+  position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden;
+  scroll-snap-type: y mandatory; scroll-behavior: smooth; overscroll-behavior: contain;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 78px, #000 calc(100% - 40px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 78px, #000 calc(100% - 40px), transparent 100%);
+}
+.scene {
+  min-height: 100vh; min-height: 100dvh; scroll-snap-align: start; scroll-snap-stop: always;
+  display: flex; align-items: center; justify-content: center;
+  padding: clamp(88px, 12vh, 120px) clamp(20px, 6vw, 96px) clamp(96px, 13vh, 130px);
+  transition: opacity 0.45s ease, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.45s ease;
+}
+.sceneInner { width: min(1080px, 100%); }
+.sceneActive { opacity: 1; transform: none; filter: none; }
+.sceneIdle { opacity: 0.28; transform: scale(0.975); filter: blur(1px); }
+
+.indicator { position: fixed; right: clamp(14px, 2vw, 28px); top: 50%; transform: translateY(-50%); z-index: 35; display: flex; flex-direction: column; gap: 14px; }
+.dot, .dotActive {
+  position: relative; width: 8px; height: 8px; padding: 0; border-radius: 50%; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.35); background: transparent; transition: all 0.2s ease;
+}
+.dotActive { background: #b71f26; border-color: #b71f26; box-shadow: 0 0 10px rgba(183, 31, 38, 0.75); height: 18px; border-radius: 6px; }
+.dot:hover { border-color: rgba(255, 255, 255, 0.8); }
+.dotLabel {
+  position: absolute; right: 18px; top: 50%; transform: translateY(-50%); white-space: nowrap;
+  font-size: 9px; letter-spacing: 0.22em; color: #9a9a9a; opacity: 0; pointer-events: none; transition: opacity 0.18s ease;
+}
+.dot:hover .dotLabel, .dotActive:hover .dotLabel, .indicator:hover .dotLabel { opacity: 1; }
+
+.arrows { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 35; display: flex; gap: 8px; }
+.arrows button {
+  display: inline-flex; align-items: center; gap: 8px; background: transparent; border: 0; cursor: pointer;
+  color: #7c7c7c; font: inherit; font-size: 9px; letter-spacing: 0.24em; padding: 6px 8px; transition: color 0.18s ease;
+}
+.arrows button:hover { color: #efefef; }
+
+@media (max-width: 760px) {
+  .scene { align-items: flex-start; padding: 128px 16px 120px; }
+  .indicator { right: 8px; gap: 10px; }
+  .dotLabel { display: none; }
+  .arrows { bottom: 58px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck { scroll-behavior: auto; }
+  .scene { transition: none; }
+}

@@ -41,7 +41,7 @@
 /* Money tracker (big numbers, like a trading floor wall) */
 .money { display: flex; flex-wrap: wrap; justify-content: center; gap: 56px; text-align: center; }
 .moneyBlock span { display: block; font-size: 10px; letter-spacing: 0.28em; color: var(--fl-muted); margin-bottom: 6px; }
-.moneyBlock strong { font-size: clamp(34px, 5vw, 58px); font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.moneyBlock strong { font-size: clamp(28px, 3.4vw, 42px); font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
 .moneyBlock small { display: block; margin-top: 4px; font-size: 10px; color: var(--fl-muted); letter-spacing: 0.08em; }
 .pos { color: var(--fl-green); }
 .neg { color: var(--fl-red); }
@@ -114,10 +114,10 @@
 .dock { position: fixed; left: 20px; bottom: 20px; z-index: 30; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .miniFloor {
   width: 190px; padding: 10px 12px; border-radius: 12px; cursor: pointer; text-align: left;
-  background: rgba(8, 9, 12, 0.82); border: 1px solid rgba(255, 255, 255, 0.08); color: var(--fl-text, #eef0f2);
-  transition: transform 0.25s ease, border-color 0.2s;
+  background: rgba(6, 6, 8, 0.55); border: 0; border-left: 1px solid rgba(183, 31, 38, 0.35); border-radius: 2px 10px 10px 2px; color: var(--fl-text, #eef0f2);
+  transition: transform 0.25s ease, border-color 0.2s, background 0.2s;
 }
-.miniFloor:hover { transform: scale(1.03); border-color: rgba(224, 50, 60, 0.4); }
+.miniFloor:hover { transform: scale(1.03); background: rgba(10, 10, 12, 0.8); border-left-color: #b71f26; }
 .miniFloor small { display: block; font-size: 9px; letter-spacing: 0.22em; color: #8b8f96; margin-bottom: 6px; }
 .miniAgents { display: flex; flex-direction: column; gap: 4px; font-size: 10px; letter-spacing: 0.06em; }
 .miniAgent { display: flex; align-items: center; gap: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -183,3 +183,130 @@
   --fl-green: #39d98a;
   color: var(--fl-text);
 }
+
+
+/* ===== Trading Overview (refined) ===== */
+.overview { display: flex; flex-direction: column; align-items: stretch; gap: clamp(26px, 4.2vh, 44px); }
+.overview .money { gap: clamp(40px, 7vw, 96px); }
+.overview .moneyBlock span { margin-bottom: 10px; }
+.overview .moneyBlock small { margin-top: 8px; opacity: 0.8; }
+
+/* Week strip as HUD text: thin dividers, no cards */
+.hudWeek { display: flex; justify-content: center; align-items: stretch; }
+.hudWeekTotal, .hudDay { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 4px clamp(14px, 2.2vw, 30px); }
+.hudWeekTotal { padding-right: clamp(20px, 3vw, 40px); }
+.hudDay { border-left: 1px solid rgba(255, 255, 255, 0.08); }
+.hudWeekTotal span, .hudDay span { font-size: 9px; letter-spacing: 0.26em; color: var(--fl-muted); }
+.hudWeekTotal b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.hudDay b { font-size: 12px; font-variant-numeric: tabular-nums; color: #cfcfcf; }
+.hudDayToday span { color: #e0e0e0; }
+.hudDayToday::after { content: ""; display: block; width: 14px; height: 1px; background: #b71f26; box-shadow: 0 0 6px rgba(183, 31, 38, 0.8); }
+
+/* Account telemetry: tier 1 precise values, thin line, tier 2 quiet facts */
+.acct { display: flex; flex-direction: column; gap: 14px; width: min(860px, 100%); margin: 0 auto; }
+.acctTier1 { display: grid; grid-template-columns: 1.3fr repeat(3, 1fr); align-items: end; gap: 12px 24px; }
+.acctName, .acctValue { display: flex; flex-direction: column; gap: 6px; }
+.acctName span, .acctValue span { font-size: 9px; letter-spacing: 0.26em; color: var(--fl-muted); }
+.acctName select { appearance: none; background: transparent; border: 0; color: var(--fl-text); font: inherit; font-size: 15px; letter-spacing: 0.1em; padding: 0; cursor: pointer; }
+.acctName select option { background: #0b0c0f; }
+.acctValue { text-align: right; }
+.acctValue b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.thinTrack { position: relative; height: 2px; background: rgba(255, 255, 255, 0.08); }
+.thinFill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, rgba(183, 31, 38, 0.35), #b71f26); }
+.thinMark { position: absolute; top: -4px; width: 1px; height: 10px; background: #f2f2f2; box-shadow: 0 0 8px rgba(255, 255, 255, 0.7); }
+.acctTier2 { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; font-size: 9px; letter-spacing: 0.2em; color: var(--fl-muted); }
+.acctTier2 b { color: #cfcfcf; font-weight: 500; letter-spacing: 0.06em; margin-left: 6px; font-variant-numeric: tabular-nums; }
+
+/* Telemetry HUD (top right, under the company name) */
+.hud { position: fixed; top: 64px; right: 28px; z-index: 30; width: 296px; padding: 10px 0 0; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 9px; letter-spacing: 0.16em; color: var(--fl-muted); }
+.hudHead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.hudHead strong { color: var(--fl-text); font-size: 10px; letter-spacing: 0.22em; font-weight: 700; }
+.hudHead em { margin-left: auto; font-style: normal; letter-spacing: 0.08em; }
+.hudSignal, .hudSignalOff { width: 6px; height: 6px; border-radius: 50%; background: #39d98a; box-shadow: 0 0 8px rgba(57, 217, 138, 0.8); animation: signal 2s ease-in-out infinite; }
+.hudSignalOff { background: #5a5a5a; box-shadow: none; animation: none; }
+@keyframes signal { 50% { opacity: 0.35; } }
+.hudGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 10px; margin: 0; }
+.hudGrid div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hudGrid dt { font-size: 8px; letter-spacing: 0.2em; color: #6f6f6f; }
+.hudGrid dd { margin: 0; font-size: 11px; letter-spacing: 0.02em; color: #e6e6e6; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hudLive { border-top-color: rgba(183, 31, 38, 0.6); }
+
+/* Observer control (bottom right): interaction only */
+.observerControl { display: inline-flex; align-items: center; gap: 8px; background: transparent; border: 0; cursor: pointer; color: #b8b8b8; font: inherit; font-size: 10px; letter-spacing: 0.12em; padding: 6px 4px; transition: color 0.16s ease; }
+.observerControl:hover:not(:disabled) { color: #fff; }
+.observerControl:disabled { cursor: default; opacity: 0.7; }
+
+/* Scene headers + layouts */
+.sceneHead { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: clamp(16px, 3vh, 28px); }
+.sceneHead span { font-size: 11px; letter-spacing: 0.32em; color: var(--fl-text); }
+.sceneHead b { font-size: 10px; letter-spacing: 0.16em; color: var(--fl-muted); font-weight: 400; }
+.sceneSplit { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr); gap: clamp(24px, 4vw, 56px); align-items: start; }
+.statusColumn { padding-top: 38px; }
+
+/* Calendar scene: quiet grid, restrained red for today/selected */
+.sceneCalendar :global(.trading-card) { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
+.sceneCalendar :global(.trading-card-head) { border: 0 !important; padding: 0 0 14px !important; }
+.sceneCalendar :global(.trading-calendar-head > span) { display: none; }
+.sceneCalendar :global(.trading-calendar-head button) { background: transparent !important; border: 0 !important; color: #9a9a9a !important; }
+.sceneCalendar :global(.trading-calendar-weekdays span) { font-size: 8px !important; letter-spacing: 0.26em !important; color: #6f6f6f !important; border: 0 !important; }
+.sceneCalendar :global(.trading-calendar-grid) { gap: 0 !important; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.sceneCalendar :global(.trading-calendar-day) { background: transparent !important; border: 0 !important; border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important; border-radius: 0 !important; min-height: clamp(54px, 8vh, 72px) !important; transition: background 0.16s ease; }
+.sceneCalendar :global(.trading-calendar-day:hover) { background: rgba(255, 255, 255, 0.03) !important; }
+.sceneCalendar :global(.trading-calendar-day.is-selected) { background: rgba(183, 31, 38, 0.08) !important; box-shadow: inset 0 -1px 0 #b71f26 !important; }
+.sceneCalendar :global(.trading-calendar-day.is-outside) { opacity: 0.25; }
+.sceneCalendar :global(.trading-calendar-day.is-win strong) { color: var(--fl-green) !important; }
+.sceneCalendar :global(.trading-calendar-day.is-loss strong) { color: var(--fl-red) !important; }
+.sceneCalendar :global(.trading-calendar-day > i) { opacity: 0.25; }
+.sceneCalendar :global(.calendar-summary) { border: 0 !important; padding-top: 14px !important; font-size: 9px; letter-spacing: 0.2em; }
+
+/* Review + Account scenes: premium inputs, no boxes */
+.sceneJournal :global(.trading-card), .sceneForm :global(.trading-card) { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
+.sceneJournal :global(.trading-card-head), .sceneForm :global(.trading-card-head) { display: none !important; }
+.sceneJournal :global(.journal-review-grid) { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px !important; }
+.sceneJournal :global(label > span), .sceneJournal :global(.journal-rating > span), .sceneForm :global(label > span) { font-size: 9px !important; letter-spacing: 0.24em !important; color: #8b8f96 !important; }
+.sceneJournal :global(input), .sceneJournal :global(textarea), .sceneForm :global(input), .sceneForm :global(select) {
+  background: transparent !important; border: 0 !important; border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important; border-radius: 0 !important;
+  color: #eef0f2 !important; padding: 8px 2px !important; font: inherit; font-size: 13px !important; transition: border-color 0.18s ease;
+}
+.sceneJournal :global(textarea) { min-height: 64px; resize: vertical; }
+.sceneJournal :global(input:focus), .sceneJournal :global(textarea:focus), .sceneForm :global(input:focus), .sceneForm :global(select:focus) { outline: 0; border-bottom-color: #b71f26 !important; }
+.sceneJournal :global(.journal-pnl input) { font-size: 22px !important; font-variant-numeric: tabular-nums; max-width: 260px; }
+.sceneJournal :global(.journal-stars button) { background: none !important; border: 0 !important; color: #4a4a4a !important; font-size: 18px !important; }
+.sceneJournal :global(.journal-stars button.is-filled) { color: #b71f26 !important; text-shadow: 0 0 10px rgba(183, 31, 38, 0.6); }
+.sceneJournal :global(.journal-image-upload) { border: 1px dashed rgba(255, 255, 255, 0.14) !important; background: transparent !important; border-radius: 12px !important; }
+.sceneJournal :global(.journal-save) { background: transparent !important; border: 0 !important; border-bottom: 1px solid #b71f26 !important; color: #eef0f2 !important; letter-spacing: 0.32em !important; font-size: 10px !important; padding: 10px 4px !important; margin-top: 10px; cursor: pointer; }
+.sceneJournal > *, .sceneForm > * { margin-bottom: 18px; }
+.sceneForm :global(.account-input-grid) { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 32px !important; }
+.sceneForm :global(.account-input-note) { font-size: 10px; color: #6f6f6f; letter-spacing: 0.04em; }
+.editActions :global(.trading-account-actions) { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.editActions :global(.trading-account-actions select) { display: none; }
+.editActions :global(.trading-account-actions button) { background: transparent !important; border: 0 !important; color: #9a9a9a !important; font-size: 9px !important; letter-spacing: 0.22em !important; padding: 6px 0 !important; cursor: pointer; }
+.editActions :global(.trading-account-actions button:hover) { color: #f2f2f2 !important; }
+.editActions :global(.trading-account-actions .is-danger:hover) { color: var(--fl-red) !important; }
+.editCloud :global(.trading-cloud-bar) { background: transparent !important; border: 0 !important; border-top: 1px solid rgba(255, 255, 255, 0.06) !important; padding: 14px 0 0 !important; opacity: 0.8; }
+
+/* Control Center rows */
+.sysRow { display: grid; grid-template-columns: 10px 190px 80px 1fr; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05); font-size: 11px; }
+.sysRow span { letter-spacing: 0.16em; font-size: 10px; color: #bdbdbd; }
+.sysRow b { font-size: 10px; letter-spacing: 0.16em; }
+.sysRow small { color: #7a7a7a; font-size: 10px; }
+.prefRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+.prefRow span { display: flex; flex-direction: column; gap: 3px; font-size: 10px; letter-spacing: 0.2em; }
+.prefRow small { font-size: 10px; letter-spacing: 0.02em; color: #7a7a7a; }
+.prefRow b { font-size: 10px; letter-spacing: 0.2em; color: #9a9a9a; }
+
+@media (max-width: 900px) {
+  .acctTier1 { grid-template-columns: 1fr 1fr; }
+  .acctValue { text-align: left; }
+  .sceneSplit { grid-template-columns: 1fr; }
+  .statusColumn { padding-top: 0; }
+  .sceneJournal :global(.journal-review-grid), .sceneForm :global(.account-input-grid) { grid-template-columns: 1fr; }
+  .hud { position: fixed; top: 52px; left: 16px; right: 16px; width: auto; padding-top: 8px; background: linear-gradient(to bottom, rgba(2, 3, 5, 0.9), rgba(2, 3, 5, 0)); }
+  .hudGrid div:nth-child(n + 5) { display: none; }
+  .hudDay { padding: 4px 10px; }
+  .sysRow { grid-template-columns: 10px 1fr auto; }
+  .sysRow small { grid-column: 2 / -1; }
+}
+
+.sceneJournal :global(.journal-rating) { border: 0 !important; background: transparent !important; padding: 0 !important; }
+.pairRow input { background: transparent !important; border: 0 !important; border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important; border-radius: 0 !important; }

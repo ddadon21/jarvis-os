@@ -1,6 +1,7 @@
 "use client";
 
 import { Settings } from "lucide-react";
+import { useJarvisVoice } from "./jarvis-voice";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import JarvisOverlay from "./jarvis-overlay";
@@ -11,6 +12,16 @@ import { everyVisible } from "./visible-interval";
 
 // The full floor is heavy; load it only when it opens.
 const WorkforceWorld = dynamic(() => import("./workforce-world"), { ssr: false, loading: () => <p style={{ color: "#8b8f96" }}>Opening the floor…</p> });
+
+type Light = { state: "ONLINE" | "OFFLINE" | "DEGRADED"; detail: string };
+type Health = Partial<Record<"localAgent" | "aiModel" | "workflow" | "database" | "app", Light>>;
+
+const SYSTEM_ROWS: Array<[keyof Health, string]> = [
+  ["localAgent", "OBSERVER / LOCAL AGENT"],
+  ["aiModel", "MODEL"],
+  ["workflow", "WORKFLOW"],
+  ["database", "DATABASE"],
+];
 
 type DockAgent = { id: string; status: string; setupNeeded?: string[]; currentWork?: string };
 type DockEvent = { id: string; summary: string; domain: string; at?: string; createdAt?: string };
@@ -57,6 +68,18 @@ export default function JarvisDock({ events, extraSettings }: { events: DockEven
     return () => window.clearTimeout(timer);
   }, [settingsOpen]);
 
+  const { voiceEnabled, toggleVoice, fullscreen, toggleFullscreen } = useJarvisVoice();
+  const [health, setHealth] = useState<Health | null>(null);
+  useEffect(() => {
+    if (!settingsOpen) return;
+    let cancelled = false;
+    fetch("/api/system/local-health", { cache: "no-store" })
+      .then((response) => response.json())
+      .then((body: Health) => { if (!cancelled) setHealth(body); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [settingsOpen]);
+
   const closeFloor = useCallback(() => setFloorOpen(false), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
@@ -74,7 +97,7 @@ export default function JarvisDock({ events, extraSettings }: { events: DockEven
             )) : <span className={fl.miniAgent}><i className={fl.dot} />Loading…</span>}
           </div>
         </button>
-        <button type="button" className={fl.settingsButton} onClick={() => setSettingsOpen(true)} aria-label="Settings">
+        <button type="button" className={fl.settingsButton} onClick={() => setSettingsOpen(true)} aria-label="Control Center">
           <Settings size={18} />
         </button>
       </div>
@@ -83,24 +106,53 @@ export default function JarvisDock({ events, extraSettings }: { events: DockEven
         <WorkforceWorld />
       </JarvisOverlay>
 
-      <JarvisOverlay open={settingsOpen} title="SETTINGS" subtitle="Events, agents at work, notes and extras" onClose={closeSettings}>
+      <JarvisOverlay open={settingsOpen} title="CONTROL CENTER" subtitle="System, activity and preferences" onClose={closeSettings}>
         <section className={fl.settingsSection}>
-          <h3>EVENTS</h3>
+          <h3>SYSTEM</h3>
+          {SYSTEM_ROWS.map(([key, label]) => {
+            const light = health?.[key];
+            return (
+              <div key={key} className={fl.sysRow}>
+                <i className={`${fl.dot} ${light?.state === "ONLINE" ? fl.dotWorking : light?.state === "DEGRADED" ? fl.dotSetup : light ? fl.dotError : ""}`} />
+                <span>{label}</span>
+                <b>{light?.state ?? "…"}</b>
+                <small>{light?.detail ?? ""}</small>
+              </div>
+            );
+          })}
+        </section>
+        <section className={fl.settingsSection}>
+          <h3>ACTIVITY · WORKING NOW &amp; RECENT WORK</h3>
+          <WorkforcePanel />
+        </section>
+        <section className={fl.settingsSection}>
+          <h3>ACTIVITY · SYSTEM LOG</h3>
           {events.length ? events.slice(0, 12).map((event) => (
             <div key={event.id} className={fl.eventLine}><span>{event.domain}</span>{event.summary}</div>
           )) : <div className={fl.eventLine}>No events yet.</div>}
         </section>
         <section className={fl.settingsSection}>
-          <h3>WORKING NOW</h3>
-          <WorkforcePanel />
-        </section>
-        <section className={fl.settingsSection}>
-          <h3>OBSIDIAN</h3>
-          <ObsidianBridgePanel />
+          <h3>PREFERENCES</h3>
+          <div className={fl.prefRow}>
+            <span>VOICE<small>Listen for &quot;Jarvis&quot; on this device</small></span>
+            <button type="button" className={fl.chip} onClick={toggleVoice}>{voiceEnabled ? "ON" : "OFF"}</button>
+          </div>
+          <div className={fl.prefRow}>
+            <span>DISPLAY<small>Full screen</small></span>
+            <button type="button" className={fl.chip} onClick={() => void toggleFullscreen()}>{fullscreen ? "EXIT" : "ENTER"}</button>
+          </div>
+          <div className={fl.prefRow}>
+            <span>NOTIFICATIONS<small>Phone alerts: trades, leads, meetings, Ms. Annie, and real breakage</small></span>
+            <b>NTFY</b>
+          </div>
         </section>
         {extraSettings}
         <section className={fl.settingsSection}>
-          <h3>TRADING EXTRAS</h3>
+          <h3>NOTES · OBSIDIAN</h3>
+          <ObsidianBridgePanel />
+        </section>
+        <section className={fl.settingsSection}>
+          <h3>TRADING</h3>
           <div id="jarvis-settings-trading" />
         </section>
       </JarvisOverlay>

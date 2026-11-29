@@ -278,7 +278,14 @@ function buildHabitSummary(store: HabitStore) {
   };
 }
 
-export default function DomainGoals({ domain, events }: { domain: Domain; events: GoalEvent[] }) {
+export default function DomainGoals({ domain, events, variant = "list", hide = [] }: {
+  domain: Domain;
+  events: GoalEvent[];
+  /** "status": quiet operational-status rows for JARVIS modes (no cards, thin lines). */
+  variant?: "list" | "status";
+  /** Goal names to leave out of this presentation (the logic still runs). */
+  hide?: string[];
+}) {
   const [finance, setFinance] = useState<FinanceRuntimeState | null>(null);
   const [habits, setHabits] = useState<HabitStore>(() => emptyHabitStore());
   const [todayKey, setTodayKey] = useState(dateKey);
@@ -449,7 +456,7 @@ export default function DomainGoals({ domain, events }: { domain: Domain; events
           status: observerOnline ? (alert ? "YELLOW" : "GREEN") : "WAITING",
           detail: observerOnline
             ? `Observer online · ${todayTrades}${maxTrades ? `/${maxTrades}` : ""} trades today${alert ? ` · ${alert.title ?? "guardrail alert"}` : ""}.`
-            : "Goal Readiness is linked to the Trading Observer and will update when the observer is online.",
+            : "Updates when the Trading Observer is online.",
           progress: null,
           active: !observerOnline || Boolean(alert),
         },
@@ -553,9 +560,30 @@ export default function DomainGoals({ domain, events }: { domain: Domain; events
     });
   }
 
+  const shown = goals.filter((goal) => !hide.includes(goal.name));
+  if (variant === "status") {
+    return (
+      <div className="jarvis-status-list">
+        {shown.map((goal) => {
+          const pct = goal.progress == null ? null : Math.max(0, Math.min(100, goal.progress));
+          return (
+            <div className={`jarvis-status-row ${tone(goal)}`} key={goal.name}>
+              <div className="jarvis-status-top">
+                <span>{goal.name}</span>
+                <b>{pct == null ? goal.status : percentLabel(pct)}</b>
+              </div>
+              {pct != null ? <div className="jarvis-status-line"><i style={{ width: `${pct}%` }} /></div> : null}
+              <p>{goal.detail}</p>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div className="goal-list">
-      {goals.map((goal) => {
+      {shown.map((goal) => {
         const checked = goal.autoChecked === true || (goal.habitId ? habits.days[dateKey()]?.[goal.habitId] === true : false);
         return (
           <div className={`goal ${tone(goal)}`} key={goal.name}>

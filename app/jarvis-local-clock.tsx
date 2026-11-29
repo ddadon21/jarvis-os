@@ -33,16 +33,16 @@ export default function JarvisLocalClock({ variant }: { variant: "topbar" | "amb
   if (variant === "ambient") {
     return (
       <>
-        <div className="ambient-time">{clock.time}</div>
-        <div className="ambient-date">{clock.date}</div>
+        <div className="ambient-time" suppressHydrationWarning>{clock.time}</div>
+        <div className="ambient-date" suppressHydrationWarning>{clock.date}</div>
       </>
     );
   }
 
   return (
     <>
-      <div className="status-block"><span>LOCAL DATE</span><b>{clock.date}</b></div>
-      <div className="status-block"><span>LOCAL TIME</span><b>{clock.time}</b></div>
+      <div className="status-block"><span>LOCAL DATE</span><b suppressHydrationWarning>{clock.date}</b></div>
+      <div className="status-block"><span>LOCAL TIME</span><b suppressHydrationWarning>{clock.time}</b></div>
     </>
   );
 }

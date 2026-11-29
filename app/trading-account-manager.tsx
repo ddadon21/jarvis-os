@@ -20,7 +20,6 @@ import {
 } from "lucide-react";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState, type ReactNode } from "react";
-import JarvisOverlay from "./jarvis-overlay";
 import fl from "./floating.module.css";
 import { createPortal } from "react-dom";
 import { getSupabaseBrowserClient } from "../lib/supabase-browser";
@@ -808,23 +807,26 @@ async function migrateLocalImagesToCloud(
   }
 }
 
-export type AccountPanel = "calendar" | "journal" | "edit" | null;
+export type AccountScenes = {
+  summary: ReactNode;
+  calendar: ReactNode;
+  journal: ReactNode;
+  edit: ReactNode;
+  accountLabel: string;
+};
 
 export default function TradingAccountManager({
   onAccountChange,
   floating = false,
-  panel = null,
-  onPanelClose,
-  calendarExtra,
-  payoutLabel,
+  renderScenes,
+  tier2Extra,
 }: {
   onAccountChange?: (account: TradingAccountView | null) => void;
-  /** Floating Work stage: compact account line on screen; calendar, journal and edit open as overlays. */
+  /** Floating JARVIS mode: this component hands its parts to the caller's scene system. */
   floating?: boolean;
-  panel?: AccountPanel;
-  onPanelClose?: () => void;
-  calendarExtra?: ReactNode;
-  payoutLabel?: string;
+  renderScenes?: (parts: AccountScenes) => ReactNode;
+  /** Quieter second-tier facts shown between loss limit and target (trades left, risk, payouts). */
+  tier2Extra?: ReactNode;
 }) {
   const [accounts, setAccounts] = useState<TradingAccount[]>([defaultAccount]);
   const [selectedId, setSelectedId] = useState(defaultAccount.id);
@@ -1843,49 +1845,48 @@ export default function TradingAccountManager({
 
   if (floating) {
     const progressPct = Math.max(0, Math.min(100, progress));
-    return (
-      <>
-        <div className={fl.account}>
-          <div className={fl.accountTop}>
-            <select className={fl.accountSelect} value={account.id} onChange={(event) => setSelectedId(event.target.value)} aria-label="Choose trading account">
+    const summary = (
+      <div className={fl.acct}>
+        <div className={fl.acctTier1}>
+          <label className={fl.acctName}>
+            <span>ACCOUNT</span>
+            <select value={account.id} onChange={(event) => setSelectedId(event.target.value)} aria-label="Choose trading account">
               {accounts.map((item) => (
                 <option key={item.id} value={item.id}>{item.label} · {item.stage}</option>
               ))}
             </select>
-            <span className={fl.accountStat}>BALANCE<b>{money(account.currentBalance)}</b></span>
-            <span className={fl.accountStat}>{account.stage === "EVAL" ? "TO PASS" : "BUFFER LEFT"}<b>{money(remaining)}</b></span>
-            <span className={fl.accountStat}>HEADROOM<b>{money(Math.max(0, account.currentBalance - account.lossLimit))}</b></span>
-          </div>
-          <div className={fl.track} aria-label={accountGoal}>
-            <span className={fl.trackFill} style={{ width: `${progressPct}%` }} />
-            <span className={fl.trackMark} style={{ left: `${progressPct}%` }} />
-          </div>
-          <div className={fl.trackEnds}>
-            <span>LOSS LIMIT {money(account.lossLimit)}</span>
-            <span>{account.stage === "EVAL" ? "PASS" : "BUFFER"} {money(targetBalance)}</span>
-          </div>
+          </label>
+          <div className={fl.acctValue}><span>BALANCE</span><b>{money(account.currentBalance)}</b></div>
+          <div className={fl.acctValue}><span>{account.stage === "EVAL" ? "TO PASS" : "BUFFER LEFT"}</span><b>{money(remaining)}</b></div>
+          <div className={fl.acctValue}><span>HEADROOM</span><b>{money(Math.max(0, account.currentBalance - account.lossLimit))}</b></div>
         </div>
-
-        <JarvisOverlay
-          open={panel === "calendar"}
-          title="TRADING CALENDAR"
-          subtitle={`${account.label} · ${account.stage}${payoutLabel ? ` · ${payoutLabel}` : ""}`}
-          onClose={() => onPanelClose?.()}
-        >
-          <div className="trading-account-system">{calendarCard}</div>
-          {calendarExtra ? <div style={{ marginTop: 22 }}>{calendarExtra}</div> : null}
-        </JarvisOverlay>
-
-        <JarvisOverlay open={panel === "journal"} title="REVIEW TRADE" subtitle="Day journal: how it went, what to keep, what to fix" onClose={() => onPanelClose?.()}>
-          <div className="trading-account-system">{journalCard}</div>
-        </JarvisOverlay>
-
-        <JarvisOverlay open={panel === "edit"} title="EDIT ACCOUNT" subtitle={`${account.firm} · ${account.label}`} onClose={() => onPanelClose?.()}>
-          <div className="trading-account-system">
-            <div className="trading-card" style={{ marginBottom: 14 }}>{cloudBar}{accountActions}</div>
-            {inputCard}
-          </div>
-        </JarvisOverlay>
+        <div className={fl.thinTrack} aria-label={accountGoal}>
+          <span className={fl.thinFill} style={{ width: `${progressPct}%` }} />
+          <span className={fl.thinMark} style={{ left: `${progressPct}%` }} />
+        </div>
+        <div className={fl.acctTier2}>
+          <span>LOSS LIMIT <b>{money(account.lossLimit)}</b></span>
+          {tier2Extra}
+          <span>{account.stage === "EVAL" ? "PASS" : "BUFFER"} <b>{money(targetBalance)}</b></span>
+        </div>
+      </div>
+    );
+    const edit = (
+      <div className={`trading-account-system ${fl.sceneForm}`}>
+        <div className={fl.editActions}>{accountActions}</div>
+        {inputCard}
+        <div className={fl.editCloud}>{cloudBar}</div>
+      </div>
+    );
+    return (
+      <>
+        {renderScenes?.({
+          summary,
+          calendar: <div className={`trading-account-system ${fl.sceneCalendar}`}>{calendarCard}</div>,
+          journal: <div className={`trading-account-system ${fl.sceneJournal}`}>{journalCard}</div>,
+          edit,
+          accountLabel: `${account.label} · ${account.stage}`,
+        })}
         {lightbox}
       </>
     );

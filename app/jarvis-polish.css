@@ -1,0 +1,21 @@
+/* Premium scrollbars everywhere: thin, transparent track, dark-grey pill thumb. */
+* { scrollbar-width: thin; scrollbar-color: rgba(120, 120, 128, 0.35) transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: rgba(120, 120, 128, 0.3); border-radius: 999px; border: 1px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: rgba(150, 150, 158, 0.55); background-clip: padding-box; }
+*::-webkit-scrollbar-corner { background: transparent; }
+html { scroll-behavior: smooth; }
+
+/* Operational status list (calendar scene): thin lines, quiet text, no cards. */
+.jarvis-status-list { display: flex; flex-direction: column; }
+.jarvis-status-row { padding: 16px 0 18px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.jarvis-status-row:first-child { padding-top: 0; }
+.jarvis-status-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.jarvis-status-top span { font-size: 9px; letter-spacing: 0.26em; color: #bdbdbd; }
+.jarvis-status-top b { font-size: 15px; font-weight: 600; color: #f2f2f2; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.jarvis-status-row.goal-watch .jarvis-status-top b { color: #e6e6e6; }
+.jarvis-status-row.goal-good .jarvis-status-top b { color: #39d98a; }
+.jarvis-status-line { position: relative; height: 2px; margin: 10px 0 8px; background: rgba(255, 255, 255, 0.07); }
+.jarvis-status-line i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, rgba(183, 31, 38, 0.3), #b71f26); }
+.jarvis-status-row p { margin: 6px 0 0; font-size: 10px; line-height: 1.6; color: #7d7d7d; letter-spacing: 0.02em; }

@@ -62,20 +62,31 @@ export default function AmbientPage() {
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [active]);
 
-  const goals = useMemo(() => (
-    <section>
-      <h3 style={{ margin: "0 0 10px", fontSize: 10, letterSpacing: ".24em", color: "#8b8f96", fontWeight: 400 }}>GOAL READINESS</h3>
-      <DomainGoals domain="TRADING" events={events as never} />
-    </section>
+  // Account / payout / execution / review status beside the calendar (no title, no last item).
+  const status = useMemo(() => (
+    <DomainGoals domain="TRADING" events={events as never} variant="status" hide={["SCALE FUNDED CAPITAL"]} />
   ), [events]);
+  const command = useMemo(() => <AskJarvis domain="TRADING" placeholder="Ask about this account…" />, []);
+  const [navOpen, setNavOpen] = useState(false);
 
   return (
     <main className={`ambient-shell voice-${voiceState.toLowerCase()}`}>
       <div className="ambient-grid" />
       <div className={`${styles.redRoom} ${styles.redRoomTrading} ${active ? styles.redRoomOn : ""}`} aria-hidden="true" />
 
-      <div className={`${styles.modeMark} ${active ? styles.modeMarkOn : ""}`} aria-hidden={!active}>
-        <i /> JARVIS <b>{mode === "trading" ? "TRADING" : ""}</b>
+      <div className={`${styles.modeMark} ${active ? styles.modeMarkOn : ""}`}>
+        <button type="button" className={styles.modeButton} onClick={() => setNavOpen((open) => !open)} aria-expanded={navOpen} aria-haspopup="menu" tabIndex={active ? 0 : -1}>
+          <i /> JARVIS <b>{mode === "trading" ? "TRADING" : ""}</b>
+        </button>
+        {navOpen && active ? (
+          <div className={styles.modeMenu} role="menu">
+            <button type="button" role="menuitem" onClick={() => { setNavOpen(false); switchMode("home"); }}>HOME</button>
+            <button type="button" role="menuitem" className={mode === "trading" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("trading"); }}>TRADING</button>
+            <button type="button" role="menuitem" onClick={() => router.push("/work")}>WORK</button>
+            <button type="button" role="menuitem" onClick={() => router.push("/work?domain=FINANCE")}>FINANCE</button>
+            <button type="button" role="menuitem" onClick={() => router.push("/work?domain=LIFE")}>LIFE</button>
+          </div>
+        ) : null}
       </div>
 
       <div className="ambient-identity">
@@ -98,24 +109,21 @@ export default function AmbientPage() {
 
       <div className={`${styles.layer} ${active ? styles.layerOn : ""}`} aria-hidden={!active}>
         {mode === "trading" ? (
-          <div className={`${styles.layerInner} ${fl.palette}`}>
-            <TradingCockpit floating observerDocked calendarExtra={goals} />
-            <AskJarvis domain="TRADING" placeholder="ASK JARVIS ABOUT YOUR TRADING" />
+          <div className={fl.palette} style={{ position: "absolute", inset: 0 }}>
+            <TradingCockpit floating observerDocked statusSlot={status} commandSlot={command} />
           </div>
         ) : null}
       </div>
 
       {active ? <JarvisDock events={events} /> : null}
 
-      <div className={styles.controls}>
-        {active ? (
-          <button type="button" onClick={() => switchMode("home")}>HOME</button>
-        ) : (
+      {active ? null : (
+        <div className={styles.controls}>
           <button type="button" onClick={() => switchMode("trading")}>TRADING</button>
-        )}
-        <button type="button" onClick={() => router.push("/work")}>WORK</button>
-        <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? "EXIT FULLSCREEN" : "FULLSCREEN"}</button>
-      </div>
+          <button type="button" onClick={() => router.push("/work")}>WORK</button>
+          <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? "EXIT FULLSCREEN" : "FULLSCREEN"}</button>
+        </div>
+      )}
     </main>
   );
 }

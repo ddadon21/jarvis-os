@@ -1,15 +1,22 @@
 "use client";
 
-import { Send } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { Send, X } from "lucide-react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { loadJarvisState } from "../lib/jarvis-state";
 import styles from "./ambient/modes.module.css";
 
-/** A quiet Ask Jarvis line: one question, the answer streams in under it. */
+/**
+ * JARVIS command access. Resting: "● JARVIS" (the dot is Jarvis's live presence).
+ * Click: expands into a command line; the answer streams in beneath it.
+ */
 export default function AskJarvis({ domain, placeholder }: { domain: string; placeholder: string }) {
+  const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { if (open) field.current?.focus(); }, [open]);
 
   async function ask(event: FormEvent) {
     event.preventDefault();
@@ -62,12 +69,21 @@ export default function AskJarvis({ domain, placeholder }: { domain: string; pla
     }
   }
 
+  if (!open) {
+    return (
+      <button type="button" className={styles.commandRest} onClick={() => setOpen(true)} aria-label="Open JARVIS command">
+        <span className={styles.askDot} aria-hidden="true" /> JARVIS
+      </button>
+    );
+  }
+
   return (
-    <div className={styles.ask}>
+    <div className={`${styles.ask} ${styles.askOpen}`}>
       <form className={styles.askLine} onSubmit={ask}>
         <span className={styles.askDot} aria-hidden="true" />
-        <input value={input} onChange={(event) => setInput(event.target.value)} placeholder={busy ? "Jarvis is thinking…" : placeholder} aria-label="Ask Jarvis" />
-        <button type="submit" aria-label="Ask" disabled={busy || !input.trim()}><Send size={15} /></button>
+        <input ref={field} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { setOpen(false); setAnswer(""); } }} placeholder={busy ? "Jarvis is thinking…" : placeholder} aria-label="JARVIS command" />
+        <button type="submit" aria-label="Send" disabled={busy || !input.trim()}><Send size={15} /></button>
+        <button type="button" aria-label="Close" onClick={() => { setOpen(false); setAnswer(""); }}><X size={15} /></button>
       </form>
       {answer ? <p className={styles.askAnswer}>{answer}</p> : null}
     </div>

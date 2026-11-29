@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import fl from "./floating.module.css";
 import { useLifetimeEarned } from "./lifetime-earned";
-import TradingAccountManager, { type AccountPanel, TradingAccountView } from "./trading-account-manager";
+import TradingAccountManager, { TradingAccountView } from "./trading-account-manager";
+import SceneDeck from "./scene-deck";
 import ArrowBacktestPanel from "./arrow-backtest-panel";
 import { observerPhase, phaseLabel, type ObserverPhase } from "../lib/trading-phase";
 import { everyVisible } from "./visible-interval";
@@ -205,8 +206,15 @@ function signed(value: number | null | undefined) {
   return value > 0 ? `+${text}` : value < 0 ? `-${text}` : text;
 }
 
-export default function TradingCockpit({ floating = false, calendarExtra, observerDocked = false }: { floating?: boolean; calendarExtra?: ReactNode; /** Observer pill sits bottom-right instead of with the other buttons. */ observerDocked?: boolean } = {}) {
-  const [panel, setPanel] = useState<AccountPanel>(null);
+export default function TradingCockpit({ floating = false, observerDocked = false, statusSlot, commandSlot }: {
+  floating?: boolean;
+  /** Observer control sits bottom-right (JARVIS modes). */
+  observerDocked?: boolean;
+  /** Account / payout / execution status shown beside the calendar. */
+  statusSlot?: ReactNode;
+  /** JARVIS command element at the bottom of the overview scene. */
+  commandSlot?: ReactNode;
+} = {}) {
   const [settingsSlot, setSettingsSlot] = useState<HTMLElement | null>(null);
   const earnedFeed = useLifetimeEarned();
   useEffect(() => {
@@ -458,11 +466,54 @@ export default function TradingCockpit({ floating = false, calendarExtra, observ
     const nextPayout = payoutSummary?.connected ? payoutSummary.nextPayoutNumber ?? (payoutSummary.count + 1) : null;
     const payoutLabel = selectedAccount?.stage === "FUNDED"
       ? `${selectedAccount.fundedPayoutCount} payout${selectedAccount.fundedPayoutCount === 1 ? "" : "s"} this cycle`
-      : nextPayout ? `on payout #${nextPayout}` : "";
+      : nextPayout ? `payout #${nextPayout} next` : "";
     const show = showExecutionDetails;
+    const tone = (value: number | null | undefined) => (value ?? 0) > 0 ? fl.pos : (value ?? 0) < 0 ? fl.neg : "";
     const rr = show && guardrails?.plannedRisk && guardrails.plannedReward != null
       ? `1:${(Math.abs(guardrails.plannedReward) / Math.abs(guardrails.plannedRisk)).toFixed(1)}`
       : "—";
+    const portal = (node: ReactNode) => (typeof document !== "undefined" ? createPortal(<div className={fl.palette}>{node}</div>, document.body) : null);
+
+    const observerPill = (
+      <button
+        type="button"
+        className={`${fl.observerControl} ${observerDocked ? fl.observerDocked : ""}`}
+        onClick={() => void setWatching(!controlWatching)}
+        disabled={!paired || !controllerToken}
+        title={paired ? (controllerToken ? (controlWatching ? "Pause the Observer" : "Start the Observer") : "View only: control it from the PC browser") : "Pair the Observer first"}
+        aria-label={controlWatching ? "Pause observer" : "Start observer"}
+      >
+        {controlWatching ? <Pause size={13} /> : <Play size={13} />}
+        {online ? <Wifi size={13} className={fl.observerOn} /> : <WifiOff size={13} className={fl.observerOff} />}
+        <span>{online ? age(link?.lastHeartbeatAt) : paired ? "offline" : "not paired"}</span>
+      </button>
+    );
+
+    // Telemetry HUD: information only (the bottom-right control is interaction).
+    const telemetry = (
+      <div className={`${fl.hud} ${show && status === "OPEN" ? fl.hudLive : ""}`} aria-live="polite">
+        <div className={fl.hudHead}>
+          <span className={online ? fl.hudSignal : fl.hudSignalOff} aria-hidden="true" />
+          <strong>{linkIssue ? linkIssue.replace("OBSERVER ", "") : displayStatus}</strong>
+          <em>{online ? age(observer?.observedAt ?? link?.lastFrameAt) : "offline"}</em>
+        </div>
+        <dl className={fl.hudGrid}>
+          <div><dt>SYM</dt><dd>{show ? (safeTradingSymbol(observer?.symbol) ?? safeTradingSymbol(current?.symbol) ?? "—") : "—"}</dd></div>
+          <div><dt>DIR</dt><dd>{show ? (observer?.side ?? current?.side ?? "—") : "—"}</dd></div>
+          <div><dt>QTY</dt><dd>{show ? (observer?.quantity ?? current?.quantity ?? "—") : "—"}</dd></div>
+          <div><dt>P&amp;L</dt><dd className={tone(observer?.openPnl)}>{show && status === "OPEN" ? signed(observer?.openPnl) : "—"}</dd></div>
+          <div><dt>ENTRY</dt><dd>{show ? number(observer?.entryPrice ?? current?.entryPrice) : "—"}</dd></div>
+          <div><dt>NOW</dt><dd>{show ? number(observer?.currentPrice) : "—"}</dd></div>
+          <div><dt>STOP</dt><dd>{show ? number(observer?.stopPrice ?? current?.stopPrice) : "—"}</dd></div>
+          <div><dt>TGT</dt><dd>{show ? number(observer?.targetPrice ?? current?.targetPrice) : "—"}</dd></div>
+          <div><dt>RISK</dt><dd>{show && guardrails?.plannedRisk != null ? money(-Math.abs(guardrails.plannedRisk)) : "—"}</dd></div>
+          <div><dt>RWD</dt><dd>{show && guardrails?.plannedReward != null ? money(Math.abs(guardrails.plannedReward)) : "—"}</dd></div>
+          <div><dt>R:R</dt><dd>{rr}</dd></div>
+          <div><dt>TYPE</dt><dd>{show ? (observer?.orderType ?? (status === "OPEN" ? "FILLED" : "—")) : "—"}</dd></div>
+        </dl>
+      </div>
+    );
+
     const settingsExtras = (
       <>
         <div className="trading-card" style={{ marginBottom: 14 }}>
@@ -487,106 +538,104 @@ export default function TradingCockpit({ floating = false, calendarExtra, observ
       </>
     );
 
-    const observerPill = (
-      <button
-        type="button"
-        className={`${fl.observerPill} ${observerDocked ? fl.observerDocked : ""}`}
-        onClick={() => void setWatching(!controlWatching)}
-        disabled={!paired || !controllerToken}
-        title={paired ? (controllerToken ? (controlWatching ? "Pause the Observer" : "Start the Observer") : "View only: control it from the PC browser") : "Pair the Observer first"}
-        aria-label={controlWatching ? "Pause observer" : "Start observer"}
-      >
-        {controlWatching ? <Pause size={14} /> : <Play size={14} />}
-        {online ? <Wifi size={14} className={fl.observerOn} /> : <WifiOff size={14} className={fl.observerOff} />}
-        <span>{online ? age(link?.lastHeartbeatAt) : paired ? "offline" : "not paired"}</span>
-      </button>
+    const tier2 = (
+      <>
+        <span>TRADES LEFT <b>{guardrails?.remainingTrades ?? "—"}</b></span>
+        <span>RISK TARGET <b>{guardrails ? money(guardrails.rules.riskTargetDollars) : "—"}</b></span>
+        <span>LIFETIME PAYOUTS <b>{payoutSummary?.connected ? money(payoutSummary.totalAmount ?? payoutSummary.totalGross ?? payoutSummary.totalNet) : "—"}</b></span>
+      </>
     );
-    const docked = typeof document !== "undefined" && observerDocked ? createPortal(<div className={fl.palette}>{observerPill}</div>, document.body) : null;
 
     return (
       <>
-        {docked}
-        {/* Live trade strip: under the company name, like the Observer overlay */}
-        <div className={`${fl.liveStrip} ${show && status === "OPEN" ? fl.liveOpen : ""}`} aria-live="polite">
-          <div className={fl.liveHead}>
-            <span>{linkIssue ? linkIssue : displayStatus}</span>
-            <em>{online ? `read ${age(observer?.observedAt ?? link?.lastFrameAt)}` : "observer offline"}</em>
-          </div>
-          <span>SYMBOL<b>{show ? (safeTradingSymbol(observer?.symbol) ?? safeTradingSymbol(current?.symbol) ?? "—") : "—"}</b></span>
-          <span>DIR<b>{show ? (observer?.side ?? current?.side ?? "—") : "—"}</b></span>
-          <span>QTY<b>{show ? (observer?.quantity ?? current?.quantity ?? "—") : "—"}</b></span>
-          <span>P&L<b className={(observer?.openPnl ?? 0) > 0 ? fl.pos : (observer?.openPnl ?? 0) < 0 ? fl.neg : ""}>{show && status === "OPEN" ? signed(observer?.openPnl) : "—"}</b></span>
-          <span>ENTRY<b>{show ? number(observer?.entryPrice ?? current?.entryPrice) : "—"}</b></span>
-          <span>NOW<b>{show ? number(observer?.currentPrice) : "—"}</b></span>
-          <span>STOP<b>{show ? number(observer?.stopPrice ?? current?.stopPrice) : "—"}</b></span>
-          <span>TGT<b>{show ? number(observer?.targetPrice ?? current?.targetPrice) : "—"}</b></span>
-          <span>RISK<b>{show && guardrails?.plannedRisk != null ? money(-Math.abs(guardrails.plannedRisk)) : "—"}</b></span>
-          <span>REWARD<b>{show && guardrails?.plannedReward != null ? money(Math.abs(guardrails.plannedReward)) : "—"}</b></span>
-          <span>R:R<b>{rr}</b></span>
-          <span>TYPE<b>{show ? (observer?.orderType ?? (status === "OPEN" ? "FILLED" : "—")) : "—"}</b></span>
-        </div>
-
-        {activeAlert ? (
-          <div className={fl.alert} role="alert">
-            <strong>{activeAlert.title}</strong>
-            {activeAlert.message}
-          </div>
-        ) : null}
-
-        {/* Money: total earned (trading payouts + leads), today, and this week */}
-        <div className={fl.money}>
-          <div className={fl.moneyBlock}>
-            <span>TOTAL EARNED</span>
-            <strong>{earnedTotal == null ? (earnedFeed.failed ? "—" : "…") : earnedTotal.toLocaleString("en-US", { style: "currency", currency: "USD" })}</strong>
-            <small>trading payouts + leads</small>
-          </div>
-          <div className={fl.moneyBlock}>
-            <span>TODAY&apos;S P&amp;L</span>
-            <strong className={(todayPnl ?? 0) > 0 ? fl.pos : (todayPnl ?? 0) < 0 ? fl.neg : ""}>{signed(todayPnl ?? 0)}</strong>
-            <small>{state?.today.trades ?? 0} trade{state?.today.trades === 1 ? "" : "s"} · {state?.today.wins ?? 0}W {state?.today.losses ?? 0}L</small>
-          </div>
-        </div>
-        <div className={fl.week}>
-          <div className={fl.weekLabel}>THIS WEEK<b className={week.total > 0 ? fl.pos : week.total < 0 ? fl.neg : ""}>{signed(week.total)}</b></div>
-          {week.days.map((day) => (
-            <div key={day.label} className={`${fl.day} ${day.isToday ? fl.dayToday : ""}`}>
-              <span>{day.label}</span>
-              <b className={(day.pnl ?? 0) > 0 ? fl.pos : (day.pnl ?? 0) < 0 ? fl.neg : ""}>{day.pnl == null ? "—" : signed(day.pnl)}</b>
-            </div>
-          ))}
-        </div>
-
+        {portal(telemetry)}
+        {observerDocked ? portal(observerPill) : null}
+        {settingsSlot ? createPortal(settingsExtras, settingsSlot) : null}
         <TradingAccountManager
           onAccountChange={setSelectedAccount}
           floating
-          panel={panel}
-          onPanelClose={() => setPanel(null)}
-          calendarExtra={calendarExtra}
-          payoutLabel={payoutLabel}
+          tier2Extra={tier2}
+          renderScenes={(parts) => (
+            <SceneDeck
+              scenes={[
+                {
+                  id: "overview",
+                  label: "OVERVIEW",
+                  content: (
+                    <div className={fl.overview}>
+                      {activeAlert ? (
+                        <div className={fl.alert} role="alert"><strong>{activeAlert.title}</strong>{activeAlert.message}</div>
+                      ) : null}
+                      <div className={fl.money}>
+                        <div className={fl.moneyBlock}>
+                          <span>TOTAL EARNED</span>
+                          <strong>{earnedTotal == null ? (earnedFeed.failed ? "—" : "…") : earnedTotal.toLocaleString("en-US", { style: "currency", currency: "USD" })}</strong>
+                          <small>trading payouts + leads</small>
+                        </div>
+                        <div className={fl.moneyBlock}>
+                          <span>TODAY</span>
+                          <strong className={tone(todayPnl)}>{signed(todayPnl ?? 0)}</strong>
+                          <small>{state?.today.trades ?? 0} trade{state?.today.trades === 1 ? "" : "s"} · {state?.today.wins ?? 0}W {state?.today.losses ?? 0}L</small>
+                        </div>
+                      </div>
+                      <div className={fl.hudWeek}>
+                        <div className={fl.hudWeekTotal}><span>THIS WEEK</span><b className={tone(week.total)}>{signed(week.total)}</b></div>
+                        {week.days.map((day) => (
+                          <div key={day.label} className={`${fl.hudDay} ${day.isToday ? fl.hudDayToday : ""}`}>
+                            <span>{day.label}</span>
+                            <b className={tone(day.pnl)}>{day.pnl == null ? "—" : signed(day.pnl)}</b>
+                          </div>
+                        ))}
+                      </div>
+                      {parts.summary}
+                      {!paired ? (
+                        <div className={fl.pairRow}>
+                          <input value={pairCode} onChange={(event) => setPairCode(event.target.value.toUpperCase())} placeholder="PAIR CODE FROM DESKTOP" maxLength={12} aria-label="Observer pairing code" />
+                          <button type="button" className={fl.chip} onClick={() => void confirmPairing()} disabled={pairBusy || pairCode.trim().length < 6}>{pairBusy ? "PAIRING..." : "PAIR"}</button>
+                          {pairError ? <small>{pairError}</small> : null}
+                        </div>
+                      ) : null}
+                      {commandSlot}
+                    </div>
+                  ),
+                },
+                {
+                  id: "calendar",
+                  label: "CALENDAR",
+                  content: (
+                    <div className={fl.sceneSplit}>
+                      <div>
+                        <header className={fl.sceneHead}><span>CALENDAR</span><b>{parts.accountLabel}{payoutLabel ? ` · ${payoutLabel}` : ""}</b></header>
+                        {parts.calendar}
+                      </div>
+                      <aside className={fl.statusColumn}>{statusSlot}</aside>
+                    </div>
+                  ),
+                },
+                {
+                  id: "review",
+                  label: "REVIEW TRADE",
+                  content: (
+                    <div>
+                      <header className={fl.sceneHead}><span>REVIEW TRADE</span><b>{parts.accountLabel} · today {state?.today.trades ?? 0} trade{state?.today.trades === 1 ? "" : "s"} · {signed(todayPnl ?? 0)}</b></header>
+                      {parts.journal}
+                    </div>
+                  ),
+                },
+                {
+                  id: "account",
+                  label: "ACCOUNT",
+                  content: (
+                    <div>
+                      <header className={fl.sceneHead}><span>ACCOUNT</span><b>{parts.accountLabel}</b></header>
+                      {parts.edit}
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          )}
         />
-
-        <div className={fl.row}>
-          <span>TRADES LEFT<b>{guardrails?.remainingTrades ?? "—"}</b></span>
-          <span>RISK TARGET<b>{guardrails ? money(guardrails.rules.riskTargetDollars) : "—"}</b></span>
-          <span>LIFETIME PAYOUTS<b>{payoutSummary?.connected ? money(payoutSummary.totalAmount ?? payoutSummary.totalGross ?? payoutSummary.totalNet) : "—"}</b></span>
-        </div>
-
-        <div className={fl.chips}>
-          {observerDocked ? null : observerPill}
-          <button type="button" className={fl.chip} onClick={() => setPanel("calendar")}><CalendarDays size={14} /> CALENDAR</button>
-          <button type="button" className={fl.chip} onClick={() => setPanel("journal")}><NotebookPen size={14} /> REVIEW TRADE</button>
-          <button type="button" className={fl.chip} onClick={() => setPanel("edit")}><Pencil size={14} /> EDIT ACCOUNT</button>
-        </div>
-
-        {!paired ? (
-          <div className={fl.pairRow}>
-            <input value={pairCode} onChange={(event) => setPairCode(event.target.value.toUpperCase())} placeholder="PAIR CODE FROM DESKTOP" maxLength={12} aria-label="Observer pairing code" />
-            <button type="button" className={fl.chip} onClick={() => void confirmPairing()} disabled={pairBusy || pairCode.trim().length < 6}>{pairBusy ? "PAIRING..." : "PAIR"}</button>
-            {pairError ? <small>{pairError}</small> : null}
-          </div>
-        ) : null}
-
-        {settingsSlot ? createPortal(settingsExtras, settingsSlot) : null}
       </>
     );
   }
