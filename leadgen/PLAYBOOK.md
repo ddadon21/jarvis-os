@@ -58,6 +58,15 @@ A lead is **vetted** only when Ms. Annie could pick up the phone right now:
 If any of these is still TBD, the lead is not vetted yet. JARVIS checks these same four (plus DNC) on every lead.
 Annie pays Dwight **per closing**.
 
+## FSBO details from Dwight's PC (Agent Reach)
+Before vetting, `git pull` and read the newest files in `leadgen/enrich/` (written by the `fsbo-enrich`
+skill on Dwight's PC, which reads the Zillow listing directly). For any lead in the tab you're working on
+whose address matches, fill blank/TBD **Owner Phone, Days on Market, Views, Saves**, and use the
+description + flags ("no agents", "will pay buyer's agent", price cuts, etc.) in the Notes. Credit the
+source as "Zillow listing (Agent Reach, <date>)". Leave **DNC Checked = FALSE**. Never overwrite a value
+someone already filled. If a lead's file says it's now listed with an agent or off market, mark it Watch
+and say so in Notes.
+
 ## Vetting workflow (per lead)
 1. Listing page: days on market, views/saves, phone, description, price history, "no agents" /
    "buyer's expense" / "will pay buyer's agent" language, photo quality.
