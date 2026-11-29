@@ -88,8 +88,19 @@ async function gmailMeta(token: string, id: string): Promise<MailItem | null> {
 function parseReport(item: MailItem): NightlyReport {
   const text = `${item.subject} ${item.snippet}`;
   const count = (word: string) => { const m = text.match(new RegExp(`(\\d+)\\s*${word}`, "i")); return m ? Number(m[1]) : null; };
-  const tab = item.subject.match(/lead list (.+?) ready/i)?.[1]?.trim() ?? null;
+  const tab = item.subject.match(/lead list (.+?)\s+(?:not\s+)?ready/i)?.[1]?.trim() ?? null;
   return { ...item, tab, hot: count("hot"), warm: count("warm"), watch: count("watch") };
+}
+
+/** One run sends two emails (Dwight + his phone alert); keep one report per tab per day. */
+function dedupeReports(reports: NightlyReport[]) {
+  const seen = new Set<string>();
+  return reports.filter((r) => {
+    const key = `${r.tab ?? r.subject}|${(r.at ?? "").slice(0, 10)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export async function getAnnieMail(force = false): Promise<AnnieMail> {
@@ -108,7 +119,7 @@ export async function getAnnieMail(force = false): Promise<AnnieMail> {
     ]);
     const meta = async (ids: string[]) => (await Promise.all(ids.map((id) => gmailMeta(auth.token, id)))).filter((m): m is MailItem => m !== null);
     const [drafts, sent, replies, nightly] = await Promise.all([meta(draftIds), meta(sentIds), meta(replyIds), meta(nightlyIds)]);
-    const value: AnnieMail = { connected: true, note: "Read from your Gmail (read-only).", checkedAt, drafts, sent, replies, nightly: nightly.map(parseReport) };
+    const value: AnnieMail = { connected: true, note: "Read from your Gmail (read-only).", checkedAt, drafts, sent, replies, nightly: dedupeReports(nightly.map(parseReport)) };
     cache = { at: Date.now(), value };
     return value;
   } catch (error) {

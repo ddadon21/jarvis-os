@@ -143,3 +143,6 @@
   .account, .debt, .goal { padding: 10px 2px; }
   .overview { gap: 20px; }
 }
+
+/* Labels inside move/delivery lines never touch their value. */
+.move p b { margin-right: 12px; }
