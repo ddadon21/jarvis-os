@@ -62,7 +62,10 @@ export function buildFinanceState(input: {
 
 export async function getOrSeedFinanceState(): Promise<FinanceRuntimeState> {
   const existing = await getFinanceState();
-  if (existing && (Date.parse(existing.asOf) >= Date.parse(FINANCE_IMPORT.asOf))) {
+  // A stored snapshot is replaced whenever the import in code is a different import (newer or
+  // corrected); live DIRECT data that is newer than the import is kept.
+  const sameImport = existing?.mode === "SYNCED_SNAPSHOT" && existing.asOf === new Date(FINANCE_IMPORT.asOf).toISOString() && existing.source === FINANCE_IMPORT.source.trim().slice(0, 80);
+  if (existing && (sameImport || (existing.mode === "DIRECT" && Date.parse(existing.asOf) >= Date.parse(FINANCE_IMPORT.asOf)))) {
     const refreshed = buildFinanceState({
       accounts: existing.accounts,
       liabilities: existing.liabilities,

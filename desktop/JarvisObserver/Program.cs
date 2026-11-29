@@ -26,7 +26,7 @@ internal static class Program
 
 internal static class ObserverInfo
 {
-    public const string Version = "1.1.9";
+    public const string Version = "1.1.10";
 }
 
 internal sealed class ObserverContext : ApplicationContext
@@ -1866,7 +1866,8 @@ internal sealed class ObserverContext : ApplicationContext
 
             if (!res.IsSuccessStatusCode)
             {
-                MessageBox.Show(
+                // Popups only when Dwight clicked "Test connection"; the silent startup check just logs.
+                if (showSuccess) MessageBox.Show(
                     $"Obsidian responded with HTTP {(int)res.StatusCode}.\n\nMake sure Local REST API is enabled and the saved API key is current.",
                     "JARVIS Local Agent — Obsidian",
                     MessageBoxButtons.OK,
@@ -1888,7 +1889,8 @@ internal sealed class ObserverContext : ApplicationContext
         catch (Exception ex)
         {
             Log(new { type = "obsidian.connection.error", at = DateTime.UtcNow, error = ex.Message });
-            MessageBox.Show(
+            // Obsidian simply not being open at startup is not an error worth a popup.
+            if (showSuccess) MessageBox.Show(
                 "JARVIS could not reach Obsidian.\n\nIn Obsidian → Settings → Local REST API, confirm the plugin is enabled and HTTPS is listening on 127.0.0.1:27124, then try again.\n\n" + ex.Message,
                 "JARVIS Local Agent — Obsidian",
                 MessageBoxButtons.OK,
