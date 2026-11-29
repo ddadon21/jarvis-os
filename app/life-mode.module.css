@@ -279,3 +279,29 @@
   .timer { font-size: 56px; }
   .today, .column, .todayMain, .todaySide { gap: 22px; }
 }
+
+/* ===== Typography scale (shared tokens) ===== */
+.kicker, .meta, .telemetry dt, .head h2, .block h3, .textLink, .engage, .kinds button, .read { font-size: var(--text-label); }
+.meta { font-size: var(--text-meta); }
+.note, .lede, .insight p, .place p, .missionDetail p, .footnote, .identity p { font-size: var(--text-body); line-height: var(--leading-body); }
+.footnote { font-size: calc(var(--text-body) - 1px); }
+.orderList li p, .missionTitle strong, .lineRow strong, .placeHead strong, .orderInput { font-size: var(--text-row); }
+.telemetry dd { font-size: var(--text-value); }
+.next strong, .focusTitle { font-size: var(--text-move); }
+.insight blockquote { font-size: calc(var(--text-row) + 0.5px); line-height: var(--leading-body); }
+.sceneTitle { font-size: var(--text-title); }
+.identity h1 { font-size: calc(var(--text-title) + 6px); }
+.destinations button { font-size: calc(var(--text-row) + 1px); }
+.emptyState p { font-size: var(--text-row); }
+.timer { font-size: calc(var(--text-hero) * 1.6); }
+@media (max-width: 760px) {
+  .orderList li { padding: 9px 0; }
+  .today, .column, .todayMain, .todaySide { gap: 20px; }
+}
+/* Phone: chip rows (filters, sorts, types) scroll sideways instead of wrapping into stacks. */
+@media (max-width: 760px) {
+  .kinds { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; gap: 0 16px; padding-right: 20px;
+    -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); touch-action: pan-x; }
+  .kinds::-webkit-scrollbar { display: none; }
+  .kinds button { flex: 0 0 auto; white-space: nowrap; }
+}

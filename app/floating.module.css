@@ -420,3 +420,21 @@
   .sceneJournal :global(textarea) { min-height: 42px; }
   .sceneJournal :global(.journal-image-zone), .sceneJournal :global(.journal-image-upload) { min-height: 56px !important; }
 }
+
+/* ===== Typography scale (shared tokens, see jarvis-polish.css) ===== */
+.moneyBlock strong { font-size: var(--text-metric) !important; }
+.moneyBlock span, .acctName span, .acctValue span, .hudWeekTotal span, .hudDay span, .sceneHead b { font-size: var(--text-label); }
+.moneyBlock small, .acctTier2 { font-size: var(--text-meta); }
+.acctValue b { font-size: var(--text-value) !important; }
+.acctName select { font-size: calc(var(--text-value) - 1px) !important; }
+.hudWeekTotal b { font-size: calc(var(--text-value) - 1px) !important; }
+.hudDay b { font-size: calc(var(--text-row) - 1px) !important; }
+.sceneHead span { font-size: calc(var(--text-meta) + 0.5px) !important; }
+.alert { font-size: var(--text-body); line-height: var(--leading-body); }
+/* Current-state strip: slightly tighter labels and spacing, live values stay readable. */
+.hud { font-size: var(--text-label); }
+.hudHead strong { font-size: calc(var(--text-label) + 1px); }
+.hudGrid { gap: 5px 9px; }
+.hudGrid dt { font-size: 7.5px; }
+.hudGrid dd { font-size: 10.5px; }
+@media (max-width: 900px), (max-height: 520px) and (orientation: landscape) { .hudGrid { gap: 15px !important; } }

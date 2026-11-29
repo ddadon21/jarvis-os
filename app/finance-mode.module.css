@@ -126,3 +126,20 @@
   .bands span small { display: none; }
   .bands .bandNow { font-size: 7px; }
 }
+
+/* ===== Typography scale (shared tokens) ===== */
+.hero > strong { font-size: var(--text-hero); }
+.secondary dt, .truth, .trackLegend, .fresh, .debtFacts small, .accountId small, .numbers dt { font-size: var(--text-label); }
+.trackLegend { font-size: var(--text-meta); }
+.secondary dd { font-size: var(--text-value); }
+.secondary small, .accountValue small { font-size: var(--text-meta); }
+.accountId strong, .accountValue b, .debtFacts { font-size: var(--text-row); }
+.nextMove strong, .move strong { font-size: var(--text-move); }
+.move p, .evidence, .roadmap span { font-size: var(--text-body); line-height: var(--leading-body); }
+.big { font-size: var(--text-metric); }
+.score { font-size: var(--text-hero); }
+.sheetTitle { font-size: var(--text-move); }
+@media (max-width: 760px) {
+  .account, .debt, .goal { padding: 10px 2px; }
+  .overview { gap: 20px; }
+}

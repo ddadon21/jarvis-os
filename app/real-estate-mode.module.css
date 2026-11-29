@@ -92,3 +92,12 @@
 .kv > span { font-size: 8px; letter-spacing: 0.2em; color: #74787f; }
 .kv > b { font-size: 11.5px; font-weight: 500; color: #e2e4e7; text-align: right; overflow-wrap: anywhere; line-height: 1.5; }
 @media (pointer: coarse) { .field input { min-height: 34px; } }
+
+/* ===== Typography scale (shared tokens) ===== */
+.leadMain strong, .bestBody strong { font-size: var(--text-row); }
+.leadMain small, .routing, .field, .numbers dt, .trailSmall, .kv > span { font-size: var(--text-label); }
+.agentResult, .fail, .unknown, .ok, .approve small { font-size: var(--text-body); line-height: var(--leading-body); }
+.flow b, .trail b, .numbers dd { font-size: var(--text-value); }
+.verdict { font-size: var(--text-metric); }
+.kv > b, .field input, .bestBody span { font-size: calc(var(--text-row) - 0.5px); }
+.state { font-size: calc(var(--text-label) + 1px); }

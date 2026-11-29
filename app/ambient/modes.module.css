@@ -121,3 +121,6 @@
 /* Life: Jarvis inhabits the upper right of the room, behind the content. */
 .orbStageLife { transform: translate(19vw, -17vh) scale(0.7) !important; opacity: 0.5 !important; }
 @media (max-width: 900px) { .orbStageLife { transform: translate(24vw, -30vh) scale(0.5) !important; opacity: 0.32 !important; } }
+
+/* Mode mark: a touch quieter on phones (tap area unchanged). */
+@media (max-width: 760px) { .modeButton { font-size: 9px; letter-spacing: 0.2em; } }

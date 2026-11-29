@@ -74,3 +74,37 @@ html.jarvis-immersive .ambient-identity { opacity: 0; pointer-events: none; tran
 .jarvis-global-controls { left: var(--jv-edge-l) !important; right: auto !important; bottom: var(--jv-edge-b) !important; align-items: center; z-index: var(--z-controls) !important; }
 .jarvis-global-controls .jv-fs { width: 34px; height: 34px; border-radius: 0; }
 @media (pointer: coarse) { .jarvis-global-controls button { min-height: var(--jv-touch); } .jarvis-global-controls .jv-fs { width: var(--jv-touch); height: var(--jv-touch); } }
+
+/* ===== JARVIS typography scale (one scale for every mode) =====
+   Hierarchy: hero > metric > value > title > row > body > meta > label.
+   Desktop stays cinematic; tablet eases down; iPhone reduces heroes the most. Touch targets unchanged. */
+:root {
+  --text-label: 8.5px;   /* small uppercase labels (TOTAL EARNED, NEXT MOVE) */
+  --text-meta: 9.5px;    /* metadata, sources, timestamps */
+  --text-body: 12px;     /* explanatory copy */
+  --text-row: 12.5px;    /* row titles: leads, accounts, deals, orders */
+  --text-value: 15px;    /* secondary numbers: cash, debt, to pass, ROI */
+  --text-title: clamp(20px, 2vw, 26px);  /* scene titles (LEADS, ANALYZE) */
+  --text-move: clamp(14px, 1.3vw, 17px); /* next move / key sentence */
+  --text-metric: clamp(26px, 2.8vw, 36px); /* primary numbers: TOTAL EARNED, TODAY */
+  --text-hero: clamp(34px, 4.4vw, 54px);   /* the one hero per scene: NET WORTH, NEW LEADS */
+  --leading-body: 1.6;
+}
+@media (max-width: 1100px) {
+  :root { --text-value: 14px; --text-hero: clamp(32px, 5vw, 46px); --text-metric: clamp(24px, 3.4vw, 32px); }
+}
+@media (max-width: 760px) {
+  :root {
+    --text-label: 8px; --text-meta: 9px; --text-body: 11.5px; --text-row: 12px; --text-value: 13.5px;
+    --text-title: 18px; --text-move: 13.5px; --text-metric: 23px; --text-hero: 30px; --leading-body: 1.55;
+  }
+}
+
+/* Phone header: brand and status lines get quieter so the top doesn't crowd. */
+@media (max-width: 760px) {
+  .ambient-identity strong { font-size: 9px !important; letter-spacing: 0.16em !important; }
+  .ambient-identity span { font-size: 7px !important; }
+  .topbar .brand { font-size: 13px !important; }
+  .topbar .micro, .topbar .company-micro { font-size: 7px !important; }
+  .topbar .company { font-size: 9px !important; }
+}
