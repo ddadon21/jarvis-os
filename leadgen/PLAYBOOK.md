@@ -97,6 +97,14 @@ Saves | Source | Date Found`
   shaded teal. Source: "Zillow FSBO" or "Zillow Rentals". Sort Hot, then Warm, then Watch when vetted.
 - Copy the layout (header, dropdowns, checkboxes, frozen header) from the newest day tab.
 
+## Daily rhythm (with Dwight's PC)
+- 5:47 AM cloud run: finish today's tab (the PC already filled phones/days/views), grade, write notes,
+  sort, copy to Annie + draft (weekdays), email Dwight; then (weekdays) BUILD TOMORROW'S TAB of 20 new
+  leads with what the Zillow tools give (price, beds/baths/sqft, comps, rentals' sale value), leaving
+  Owner Phone / Days on Market / Views / Saves as TBD.
+- ~4:40 AM next day, Dwight's PC (`scripts/fsbo-nightly.ps1`, Windows Task Scheduler): Agent Reach
+  reads those listings and fills the TBD cells in the master.
+
 ## Each night, in order
 1. Read this file and the "Lead Agent Notes" tab; follow the approved lessons.
 2. **Finish the newest unvetted day tab first** (any "TBD" cells): vet each lead, fill every

@@ -9,11 +9,11 @@ Requires Agent Reach (`agent-reach`) on this PC. Read-only toward everyone: neve
 message or log in on Dwight's behalf. Never mark anything DNC-checked; that stays FALSE until Dwight
 or Annie checks the number.
 
-1. **Which leads.** If Dwight gave addresses, use those. Otherwise take the newest "<Mon D> Leads" tab
-   in Annie's Google Sheet (`1-1kW5dCvwWapZnBbexlku14jlTFTe5W52UKf4FDocak`) if a Google Sheets tool is
-   available, and pick rows whose Lead Type/Source mentions FSBO / "by owner" and whose Owner Phone,
-   Days on Market, Views or Saves is blank or TBD. No Sheets tool → ask Dwight to paste the addresses.
-   Limit to the number asked for (default 20).
+1. **Which leads.** If Dwight gave addresses, use those. Otherwise open the master Claude Sheet
+   "Gwinnett Seller Leads" (https://claude.ai/artifact/MhrA1b7tcEP25nWeHbAuA7) with the Claude Docs tool,
+   take its newest "<Mon D> Leads" tab, and pick every row (FSBO and rentals) whose Owner Phone, Days on
+   Market, Views or Saves is blank, TBD or "not confirmed". Limit to the number asked for (default 25).
+   Unattended run (scheduled) and no Claude Docs tool → stop and log that; never guess addresses.
 2. **Read each listing.** Web search often misses the exact listing; the route that works is
    `agent-reach read "https://www.zillow.com/homes/<address with dashes>_rb/"` (e.g.
    `1119-Nimblewood-Way-Stone-Mountain-GA-30088_rb`). If that lands on a search page, open the

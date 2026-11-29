@@ -24,3 +24,4 @@ leadgen/inbox/*
 !leadgen/inbox/.gitkeep
 ui-check/
 leadgen/enrich/*.json
+leadgen/enrich/*.log
