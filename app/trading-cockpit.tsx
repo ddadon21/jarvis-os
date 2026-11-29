@@ -208,8 +208,10 @@ function signed(value: number | null | undefined) {
   return value > 0 ? `+${text}` : value < 0 ? `-${text}` : text;
 }
 
-export default function TradingCockpit({ floating = false, observerDocked = false, statusSlot, commandSlot }: {
+export default function TradingCockpit({ floating = false, observerDocked = false, statusSlot, commandSlot, telemetryOnly }: {
   floating?: boolean;
+  /** Only the current-state strip: "fixed" floats top-right (JARVIS modes), "inline" sits in page flow (classic pages). */
+  telemetryOnly?: "fixed" | "inline";
   /** Observer control sits bottom-right (JARVIS modes). */
   observerDocked?: boolean;
   /** Account / payout / execution status shown beside the calendar. */
@@ -517,6 +519,9 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
         </dl>
       </div>
     );
+
+    if (telemetryOnly === "inline") return <div className={`${fl.palette} ${fl.hudInlineWrap}`}>{telemetry}</div>;
+    if (telemetryOnly) return portal(telemetry);
 
     const settingsExtras = (
       <>

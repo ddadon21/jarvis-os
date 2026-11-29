@@ -63,3 +63,10 @@
   .arrows span { display: none; }
   .indicator { gap: 10px; top: 34%; }
 }
+
+/* Tap areas must not overlap the neighbouring dot. */
+.dot::before, .dotActive::before { inset: -6px -18px; }
+@media (pointer: coarse) {
+  .indicator { gap: 26px !important; }
+  .dot::before, .dotActive::before { inset: -11px -18px; }
+}

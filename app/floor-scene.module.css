@@ -148,7 +148,7 @@
 /* Observer position card: same surface as the HUD, to its left (desktop) / above the sheet (phone). */
 .positionCard {
   position: absolute; z-index: 3; top: calc(var(--jv-edge-t, 16px) + 56px);
-  left: var(--jv-edge-l, 20px); right: calc(var(--jv-edge-r, 20px) + min(400px, 40vw) + 16px);
+  left: var(--jv-edge-l, 20px); right: calc(var(--jv-edge-r, 20px) + min(400px, 40vw) + 16px); max-width: 1040px; margin-left: auto;
   max-height: calc(100% - var(--jv-edge-t, 16px) - var(--jv-edge-b, 16px) - 72px); overflow: auto;
   padding: 14px; background: rgba(8, 9, 12, 0.88); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 18px;
   backdrop-filter: blur(10px); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); animation: hudIn 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);

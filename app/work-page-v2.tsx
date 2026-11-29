@@ -174,7 +174,8 @@ export default function WorkV2() {
 
   function hydrateFromState() {
     const saved = loadJarvisState();
-    setDomain(saved.activeDomain);
+    // Life now lives in the JARVIS environment (/home?mode=life); this page keeps the other domains.
+    setDomain(saved.activeDomain === "LIFE" ? "TRADING" : saved.activeDomain);
     setMessages(saved.messages);
     setMemories(saved.memories);
     setGoals(saved.goals);
@@ -186,6 +187,7 @@ export default function WorkV2() {
     // ?domain=TRADING (voice "open trading", links) wins over the saved domain.
     const fromUrl = (value: string | null) => {
       const next = (value ?? "").toUpperCase();
+      if (next === "LIFE") { window.location.replace("/home?mode=life"); return; }
       if (["TRADING", "FINANCE", "SENTRYOPS", "LIFE", "CORE"].includes(next)) setDomain(next as Domain);
     };
     fromUrl(new URLSearchParams(window.location.search).get("domain"));
@@ -443,6 +445,8 @@ export default function WorkV2() {
         <div className="company-zone"><div><div className="company">HIMIE JOHNSON VENTURES</div><div className="micro company-micro">DWIGHT // FOUNDER & OPERATOR</div></div><div className="brand-mark"><BriefcaseBusiness size={18} /></div></div>
       </header>
 
+      <StableTradingCockpit floating telemetryOnly="inline" />
+
       {FLOATING_DOMAINS.includes(domain) ? (
         <section className={fl.stage}>
           <div className={fl.orbBackdrop} aria-hidden="true"><JarvisPresence state={jarvisVisualState} variant="hero" label="" /></div>
@@ -512,7 +516,7 @@ export default function WorkV2() {
                 type="button"
                 className={domain === id ? "active" : ""}
                 aria-current={domain === id ? "page" : undefined}
-                onClick={() => setDomain(id)}
+                onClick={() => (id === "LIFE" ? window.location.assign("/home?mode=life") : setDomain(id))}
               >
                 <Icon size={15} aria-hidden="true" /> <span>{title}</span>
               </button>

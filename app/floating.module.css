@@ -369,3 +369,24 @@
   .hudGrid::-webkit-scrollbar { display: none; }
   .hudGrid div { display: flex !important; flex: 0 0 auto; min-width: 62px; scroll-snap-align: start; }
 }
+
+/* Current-state strip inside classic pages (in page flow, one sideways-scrolling row). */
+.hudInlineWrap { position: relative; z-index: 2; margin: 0 18px; min-width: 0; }
+.hudInlineWrap .hud {
+  position: static !important; width: auto !important; max-width: 100%; top: auto !important; left: auto !important; right: auto !important;
+  display: flex; align-items: center; gap: 22px; padding: 8px 0 !important; background: none !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.08); border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+.hudInlineWrap .hudHead { margin: 0; flex: 0 0 auto; }
+.hudInlineWrap .hudHead em { margin-left: 10px; }
+.hudInlineWrap .hudGrid {
+  display: flex !important; flex: 1; min-width: 0; gap: 22px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+  scrollbar-width: none; scroll-snap-type: x proximity; touch-action: pan-x; padding-right: 24px;
+  -webkit-mask-image: linear-gradient(to right, #000 88%, transparent); mask-image: linear-gradient(to right, #000 88%, transparent);
+}
+.hudInlineWrap .hudGrid::-webkit-scrollbar { display: none; }
+.hudInlineWrap .hudGrid div { display: flex !important; flex: 0 0 auto; min-width: 58px; scroll-snap-align: start; }
+@media (max-width: 760px) {
+  .hudInlineWrap { margin: 0 var(--jv-edge-r, 12px) 0 var(--jv-edge-l, 12px); }
+  .hudInlineWrap .hud { flex-direction: column; align-items: stretch; gap: 6px; }
+}

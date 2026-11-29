@@ -117,3 +117,7 @@
 .modeMenu { background: rgba(6, 6, 8, 0.98); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.7); }
 .modeMenu button { min-height: var(--jv-touch, 44px); }
 @media (pointer: fine) { .modeMenu button { min-height: 0; } }
+
+/* Life: Jarvis inhabits the upper right of the room, behind the content. */
+.orbStageLife { transform: translate(19vw, -17vh) scale(0.7) !important; opacity: 0.5 !important; }
+@media (max-width: 900px) { .orbStageLife { transform: translate(24vw, -30vh) scale(0.5) !important; opacity: 0.32 !important; } }

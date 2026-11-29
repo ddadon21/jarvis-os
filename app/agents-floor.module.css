@@ -566,3 +566,11 @@
 .issueList { margin: 2px 0 10px; padding-left: 16px; font-size: 11px; line-height: 1.45 }
 .issueList li { margin: 2px 0 }
 .incidentList li { color: #ffb3b3 }
+
+/* Floor position card: chart sized like a video player (16:9), never taller than the screen allows. */
+.screenTall { height: auto; gap: 10px }
+.screenTall .chartWrap { flex: none; aspect-ratio: 16 / 9; min-height: 0; max-height: calc(100dvh - 300px) }
+.screenTall .screenHead { font-size: 10px }
+@media (max-width: 760px) {
+  .screenTall .chartWrap { aspect-ratio: 16 / 10; max-height: 30dvh }
+}

@@ -6,6 +6,7 @@ import { useJarvisVoice } from "../jarvis-voice";
 import JarvisPresence from "../jarvis-presence";
 import JarvisLocalClock from "../jarvis-local-clock";
 import TradingCockpit from "../trading-cockpit";
+import LifeMode from "../life-mode";
 import DomainGoals from "../domain-goals";
 import JarvisDock from "../jarvis-dock";
 import AskJarvis from "../ask-jarvis";
@@ -17,12 +18,13 @@ import fl from "../floating.module.css";
 import styles from "./modes.module.css";
 import "./ambient.css";
 
-type Mode = "home" | "trading";
+type Mode = "home" | "trading" | "life";
 type RuntimeEvent = { id: string; summary: string; domain: string; importance?: string };
 
 function modeFromUrl(): Mode {
   if (typeof window === "undefined") return "home";
-  return new URLSearchParams(window.location.search).get("mode") === "trading" ? "trading" : "home";
+  const mode = new URLSearchParams(window.location.search).get("mode");
+  return mode === "trading" || mode === "life" ? mode : "home";
 }
 
 /**
@@ -34,6 +36,8 @@ export default function AmbientPage() {
   const { voiceState, caption } = useJarvisVoice();
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("home");
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const [events, setEvents] = useState<RuntimeEvent[]>([]);
 
   useEffect(() => {
@@ -79,11 +83,11 @@ export default function AmbientPage() {
   return (
     <main className={`ambient-shell voice-${voiceState.toLowerCase()}`}>
       <div className="ambient-grid" />
-      <div className={`${styles.redRoom} ${styles.redRoomTrading} ${active ? styles.redRoomOn : ""}`} aria-hidden="true" />
+      <div className={`${styles.redRoom} ${mode === "trading" ? styles.redRoomTrading : ""} ${active ? styles.redRoomOn : ""}`} aria-hidden="true" />
 
       <div className={`${styles.modeMark} ${styles.modeMarkOn}`}>
         <button type="button" className={styles.modeButton} onClick={() => setNavOpen((open) => !open)} aria-expanded={navOpen} aria-haspopup="menu">
-          <i /> JARVIS <b>{mode === "trading" ? "TRADING" : ""}</b>
+          <i /> JARVIS <b>{mode === "home" ? "" : mode.toUpperCase()}</b>
         </button>
         {navOpen ? (
           <div className={styles.modeMenu} role="menu">
@@ -91,7 +95,7 @@ export default function AmbientPage() {
             <button type="button" role="menuitem" className={mode === "trading" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("trading"); }}>TRADING</button>
             <button type="button" role="menuitem" onClick={() => router.push("/work")}>WORK</button>
             <button type="button" role="menuitem" onClick={() => router.push("/work?domain=FINANCE")}>FINANCE</button>
-            <button type="button" role="menuitem" onClick={() => router.push("/work?domain=LIFE")}>LIFE</button>
+            <button type="button" role="menuitem" className={mode === "life" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("life"); }}>LIFE</button>
           </div>
         ) : null}
       </div>
@@ -102,7 +106,7 @@ export default function AmbientPage() {
       </div>
 
       <section className="ambient-center" aria-live="polite">
-        <div className={`${styles.orbStage} ${active ? styles.orbStageActive : ""}`}>
+        <div className={`${styles.orbStage} ${active ? styles.orbStageActive : ""} ${mode === "life" ? styles.orbStageLife : ""}`}>
           <div className="jarvis-ambient-presence">
             <JarvisPresence state={voiceState} variant="hero" label="JARVIS" />
           </div>
@@ -119,10 +123,17 @@ export default function AmbientPage() {
           <div className={fl.palette} style={{ position: "absolute", inset: 0 }}>
             <TradingCockpit floating observerDocked statusSlot={status} commandSlot={command} />
           </div>
+        ) : mode === "life" ? (
+          <div className={fl.palette} style={{ position: "absolute", inset: 0 }}>
+            <LifeMode />
+          </div>
         ) : null}
       </div>
 
-      {active ? <JarvisDock events={events} /> : null}
+      {/* Current state (the Observer's live read) on every screen; Trading renders its own. */}
+      {mounted && mode !== "trading" ? <TradingCockpit floating telemetryOnly="fixed" /> : null}
+
+      {active ? <JarvisDock events={events} showTrading={mode === "trading"} /> : null}
 
       {active ? (
         <div className={styles.edgeRight}>

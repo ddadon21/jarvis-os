@@ -27,7 +27,7 @@ const SYSTEM_ROWS: Array<[keyof Health, string]> = [
  * notes, domain extras) and the universal fullscreen control. The Floor's entry is the
  * mini office (bottom right).
  */
-export default function JarvisDock({ events, extraSettings }: { events: DockEvent[]; extraSettings?: ReactNode }) {
+export default function JarvisDock({ events, extraSettings, showTrading = true }: { events: DockEvent[]; extraSettings?: ReactNode; showTrading?: boolean }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
@@ -97,13 +97,15 @@ export default function JarvisDock({ events, extraSettings }: { events: DockEven
         </section>
         {extraSettings}
         <section className={fl.settingsSection}>
-          <h3>NOTES · OBSIDIAN</h3>
+          <h3>KNOWLEDGE · OBSIDIAN</h3>
           <ObsidianBridgePanel />
         </section>
-        <section className={fl.settingsSection}>
-          <h3>TRADING</h3>
-          <div id="jarvis-settings-trading" />
-        </section>
+        {showTrading ? (
+          <section className={fl.settingsSection}>
+            <h3>TRADING</h3>
+            <div id="jarvis-settings-trading" />
+          </section>
+        ) : null}
       </JarvisOverlay>
     </>
   );

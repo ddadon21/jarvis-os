@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import styles from "./scene-deck.module.css";
 
 export type Scene = { id: string; label: string; content: ReactNode };
@@ -12,7 +12,7 @@ export type Scene = { id: string; label: string; content: ReactNode };
  * Page Up/Down and the side indicator move between scenes. The environment behind
  * (black room, orb, red light) never moves.
  */
-export default function SceneDeck({ scenes, onSceneChange }: { scenes: Scene[]; onSceneChange?: (index: number) => void }) {
+export default function SceneDeck({ scenes, onSceneChange, goRef }: { scenes: Scene[]; onSceneChange?: (index: number) => void; /** Lets the mode jump to a scene (e.g. "plan an experience" → Explore). */ goRef?: MutableRefObject<((index: number) => void) | null> }) {
   const deck = useRef<HTMLDivElement>(null);
   const refs = useRef<Array<HTMLElement | null>>([]);
   const [active, setActive] = useState(0);
@@ -21,6 +21,7 @@ export default function SceneDeck({ scenes, onSceneChange }: { scenes: Scene[]; 
     const target = refs.current[Math.max(0, Math.min(scenes.length - 1, index))];
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [scenes.length]);
+  useEffect(() => { if (goRef) goRef.current = go; }, [go, goRef]);
 
   useEffect(() => {
     const root = deck.current;

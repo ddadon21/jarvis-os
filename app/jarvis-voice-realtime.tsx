@@ -35,10 +35,10 @@ type RealtimeEvent = {
 const VOICE_SCREEN_ROUTES: Record<string, string> = {
   home: "/home",
   work: "/work",
-  trading: "/work?domain=TRADING",
+  trading: "/home?mode=trading",
   finance: "/work?domain=FINANCE",
   "real-estate": "/work?domain=SENTRYOPS",
-  life: "/work?domain=LIFE",
+  life: "/home?mode=life",
   workforce: "/workforce",
   learning: "/learning",
 };
@@ -427,7 +427,13 @@ export default function JarvisVoiceProvider({ children }: { children: React.Reac
         const screen = String(args.screen ?? "");
         const route = VOICE_SCREEN_ROUTES[screen];
         if (route) {
-          router.push(route);
+          // Home modes (Trading, Life) change in place when JARVIS is already on Home.
+          if (route.startsWith("/home") && window.location.pathname === "/home") {
+            window.history.pushState(null, "", route);
+            window.dispatchEvent(new PopStateEvent("popstate"));
+          } else {
+            router.push(route);
+          }
           const domain = route.match(/domain=([A-Z]+)/)?.[1];
           if (domain) window.setTimeout(() => window.dispatchEvent(new CustomEvent("jarvis:domain", { detail: domain })), 150);
           output = { ok: true, opened: screen };

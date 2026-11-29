@@ -940,13 +940,13 @@ function CommsScreen({ events }: { events: WorkforceEvent[] }) {
 
 /* ----- Trading desk screens ----- */
 
-export function TradingMainScreen({ state, ticks, failed }: { state: TradingSnapshot | null; ticks: Tick[]; failed: boolean }) {
+export function TradingMainScreen({ state, ticks, failed, tall = false }: { state: TradingSnapshot | null; ticks: Tick[]; failed: boolean; /** Video-sized chart (Floor position card). */ tall?: boolean }) {
   const observer = state?.observer;
   const live = observerIsLive(state);
   const alert = state?.guardrails?.activeAlert ?? null;
   const phase = observer?.phase ?? observerPhase(observer);
   return (
-    <div className={styles.screen}>
+    <div className={`${styles.screen} ${tall ? styles.screenTall : ""}`}>
       <div className={styles.screenHead}>
         <span>{observer?.symbol ?? "NO SYMBOL"} · LIVE READ · OBSERVER</span>
         <b className={styles["phase_" + phase]}>{phaseLabel(phase)}</b>

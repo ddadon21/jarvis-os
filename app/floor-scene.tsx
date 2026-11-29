@@ -255,7 +255,7 @@ function ObserverPositionCard() {
   const trading = useTradingFeed(true);
   return (
     <section className={styles.positionCard} aria-label="Observer live position">
-      <TradingMainScreen state={trading.state} ticks={trading.ticks} failed={trading.failed} />
+      <TradingMainScreen state={trading.state} ticks={trading.ticks} failed={trading.failed} tall />
     </section>
   );
 }
