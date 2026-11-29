@@ -8,7 +8,7 @@ import { CAPITAL_STAGE_DETAILS } from "../lib/finance-roadmap";
 import { EMPTY_PAYOUT_PLAN, PLAN_FIELDS, payoutMath, type PayoutPlan } from "../lib/finance-math";
 import {
   ACCOUNT_GROUPS, CREDIT_SCORE, DEFAULT_FINANCE_GOALS, FINANCE_GOALS_KEY, PRIORITY_ORDER,
-  accountViews, activeGoal, creditUtilization, financeOverview, financePlan, goalProgress, oldestBalanceDate, parseGoals, sourceTruth,
+  accountTruth, accountViews, activeGoal, creditUtilization, financeOverview, financePlan, goalProgress, oldestBalanceDate, parseGoals, sourceTruth,
   type AccountView, type FinanceGoal, type Scope, type Truth,
 } from "../lib/finance-model";
 import { getSupabaseBrowserClient } from "../lib/supabase-browser";
@@ -23,7 +23,7 @@ import f from "./finance-mode.module.css";
 const PLAN_KEY = "jarvis-finance-payout-plan-v1";
 const ALLOCATIONS: Record<(typeof PLAN_FIELDS)[number], string> = { tax: "TAX RESERVE", bills: "BILLS + MINIMUMS", reserve: "CASH RESERVE", debt: "EXTRA DEBT PAYMENT", business: "BUSINESS CAPITAL" };
 /** Accounts Dwight has that are not in the connected set yet (kept from the previous Finance page). */
-const NOT_IN_SET = ["Capital One Platinum", "Roth IRA"];
+const NOT_IN_SET = ["Roth IRA"];
 const usd = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "—" : v.toLocaleString("en-US", { style: "currency", currency: "USD" }));
 const shortDate = (v?: string | null) => {
   if (!v) return "";
@@ -133,21 +133,21 @@ export default function FinanceMode() {
   const debts = views.filter((a) => (a.type === "credit" || a.type === "loan"));
   const ownDebts = debts.filter((a) => a.ownership !== "AUTHORIZED_USER");
   const auDebts = debts.filter((a) => a.ownership === "AUTHORIZED_USER");
-  const freshness = `${truth.kind === "MANUAL" ? "Snapshot" : "Synced"} ${shortDate(state.asOf)}${oldest && truth.kind !== "LIVE" ? ` · balances from ${shortDate(oldest)}` : ""}`;
+  const freshness = `Updated ${shortDate(state.asOf)}${oldest && truth.kind !== "LIVE" ? ` · oldest balance ${shortDate(oldest)}` : ""}`;
   const projection = payoutMath(plan, overview.personalDebt);
   const selectedAccount = sheet?.kind === "account" ? views.find((a) => a.key === sheet.key) ?? null : null;
 
   const accountRow = (a: AccountView) => (
     <button type="button" key={a.key} className={`${f.account} ${a.overdue ? f.accountAlert : ""}`} onClick={() => setSheet({ kind: "account", key: a.key })}>
       <span className={f.accountId}>
-        <small>{a.institution.toUpperCase()}{a.ownership === "AUTHORIZED_USER" ? " · AUTHORIZED USER" : ""}</small>
+        <small>{a.institution.toUpperCase()}{a.last4 ? ` ···· ${a.last4}` : ""}{a.ownership === "AUTHORIZED_USER" ? " · AUTHORIZED USER" : ""}{a.status ? ` · ${a.status}` : ""}</small>
         <strong>{a.name}</strong>
       </span>
       <span className={f.accountValue}>
         <b>{a.type === "credit" || a.type === "loan" ? usd(Math.max(0, a.current)) : usd(a.current)}</b>
         {a.limit ? <small>of {usd(a.limit)} · {pct(a.utilization)}</small> : a.available != null && a.type === "depository" ? <small>{usd(a.available)} available</small> : null}
       </span>
-      <TruthTag truth={truth} />
+      <TruthTag truth={accountTruth(a, state)} />
       {a.utilization != null ? <span className={`${s.bar} ${f.rowBar}`}><i style={{ width: `${Math.min(100, a.utilization * 100)}%` }} /></span> : null}
     </button>
   );
@@ -226,7 +226,7 @@ export default function FinanceMode() {
           </section>
         );
       })}
-      <p className={s.footnote}>Not in the connected set yet: {NOT_IN_SET.join(", ")}. Card numbers are never stored; last four digits are not in the current data.</p>
+      <p className={s.footnote}>Not in the connected set yet: {NOT_IN_SET.join(", ")}. Full card and account numbers are never stored, only the last four.</p>
     </div>
   );
 
@@ -296,7 +296,7 @@ export default function FinanceMode() {
         <h3>TOTAL DEBT · {usd(overview.personalDebt)}</h3>
         {ownDebts.length ? ownDebts.map((a) => (
           <button type="button" key={a.key} className={f.debt} onClick={() => setSheet({ kind: "account", key: a.key })}>
-            <span className={f.accountId}><small>{a.institution.toUpperCase()} · {a.type === "loan" ? "LOAN" : "CARD"}</small><strong>{a.name}</strong></span>
+            <span className={f.accountId}><small>{a.institution.toUpperCase()}{a.last4 ? ` ···· ${a.last4}` : ""} · {a.type === "loan" ? "LOAN" : "CARD"}{a.status ? ` · ${a.status}` : ""}</small><strong>{a.name}</strong></span>
             <span className={f.debtFacts}>
               <span><small>BAL</small>{usd(Math.max(0, a.current))}</span>
               <span><small>APR</small>{a.liability?.apr ? `${a.liability.apr}%` : "—"}</span>
@@ -443,12 +443,16 @@ export default function FinanceMode() {
               ["DUE DATE", selectedAccount.liability?.due ? `${shortDate(selectedAccount.liability.due)}${selectedAccount.overdue ? " · PAST DUE ON RECORD" : ""}` : null],
               ["STATEMENT DATE", selectedAccount.liability?.statementDate ? shortDate(selectedAccount.liability.statementDate) : null],
               ["LAST PAYMENT", selectedAccount.liability?.lastPaymentDate ? shortDate(selectedAccount.liability.lastPaymentDate) : null],
+              ["STATUS", selectedAccount.status ?? null],
+              ["LAST FOUR", selectedAccount.last4 ? `···· ${selectedAccount.last4}` : null],
+              ["NOTE", selectedAccount.note ?? null],
+              ["SOURCE", accountTruth(selectedAccount, state).detail],
               ["TYPE", `${selectedAccount.type}${selectedAccount.subtype ? ` · ${selectedAccount.subtype}` : ""}`],
               ["BALANCE AS OF", shortDate(selectedAccount.balanceAsOf || selectedAccount.balanceUpdatedAt) || null],
             ] as Array<[string, string | null]>).filter(([, v]) => v).map(([k, v]) => (
               <div className={s.lineRow} key={k}><span className={s.meta}>{k}</span><strong /><span>{v}</span></div>
             ))}
-            <p className={s.note}>{truth.detail}. Only fields on record are shown. Transactions aren&apos;t connected yet.</p>
+            <p className={s.note}>Only fields on record are shown.</p>
           </div>
         ) : null}
       </JarvisOverlay>

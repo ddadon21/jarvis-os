@@ -82,17 +82,20 @@ export const FINANCE_IMPORT = {
     {
       "key": "amex-hysa",
       "institution": "AMERICAN EXPRESS",
-      "name": "HIGH YIELD SAVINGS ACCOUNT",
+      "name": "HIGH YIELD SAVINGS · EMERGENCY FUND",
       "type": "depository",
       "subtype": "savings",
       "ownership": "PERSONAL",
       "role": "LIQUIDITY / RESERVE",
-      "current": 0,
-      "available": 0,
-      "limit": 0,
-      "balanceUpdatedAt": "2026-10-04T12:21:08.621635Z",
-      "balanceAsOf": null,
-      "balanceFreshness": "unknown"
+      "current": 0.76,
+      "available": 0.76,
+      "limit": null,
+      "balanceUpdatedAt": "2026-11-29T16:37:00.000Z",
+      "balanceAsOf": "2026-11-29T16:37:00.000Z",
+      "balanceFreshness": "manual",
+      "dataSource": "MANUAL",
+      "last4": "4276",
+      "note": "APY 3.20% (Dwight's screenshot)"
     },
     {
       "key": "rbfcu-checking",
@@ -162,12 +165,33 @@ export const FINANCE_IMPORT = {
       "subtype": "credit card",
       "ownership": "PERSONAL",
       "role": "LIABILITY",
-      "current": 0,
-      "available": 0,
-      "limit": 0,
-      "balanceUpdatedAt": "2026-10-04T23:34:24.233747Z",
-      "balanceAsOf": null,
-      "balanceFreshness": "unknown"
+      "current": 648.37,
+      "available": null,
+      "limit": null,
+      "balanceUpdatedAt": "2026-11-29T16:38:00.000Z",
+      "balanceAsOf": "2026-11-29T16:38:00.000Z",
+      "balanceFreshness": "manual",
+      "dataSource": "MANUAL",
+      "last4": "2707",
+      "status": "RESTRICTED"
+    },
+    {
+      "key": "capitalone-platinum",
+      "institution": "CAPITAL ONE",
+      "name": "PLATINUM",
+      "type": "credit",
+      "subtype": "credit card",
+      "ownership": "PERSONAL",
+      "role": "LIABILITY",
+      "current": 2296.05,
+      "available": null,
+      "limit": null,
+      "balanceUpdatedAt": "2026-11-29T16:38:00.000Z",
+      "balanceAsOf": "2026-11-29T16:38:00.000Z",
+      "balanceFreshness": "manual",
+      "dataSource": "MANUAL",
+      "last4": "7645",
+      "status": "RESTRICTED"
     }
   ],
   "liabilities": [
@@ -191,21 +215,21 @@ export const FINANCE_IMPORT = {
     },
     {
       "accountKey": "capitalone-quicksilver",
-      "apr": 0,
-      "minimum": 0,
-      "due": "2026-10-14",
-      "statementDate": "2026-09-19",
-      "lastPaymentDate": "2026-08-12",
+      "apr": null,
+      "minimum": null,
+      "due": null,
+      "statementDate": null,
+      "lastPaymentDate": null,
       "isOverdue": false
     }
   ],
   "mode": "SYNCED_SNAPSHOT",
-  "source": "CHATGPT FINANCES · REFRESHED SNAPSHOT",
-  "asOf": "2026-11-09T12:00:00.000Z",
+  "source": "SNAPSHOT + DWIGHT SCREENSHOTS",
+  "asOf": "2026-11-29T16:40:00.000Z",
   "connectionCount": 7,
   "transactionHistory": "FULL HISTORY IN CHATGPT; NOT IMPORTED",
   "recurringHistory": "FULL HISTORY IN CHATGPT; NOT IMPORTED",
-  "note": "All finance figures reset to $0."
+  "note": "Amex savings and both Capital One cards from Dwight's screenshots (Nov 29). Other accounts still the Nov 9 $0 snapshot until Plaid refresh."
 } satisfies {
  accounts: FinanceAccountState[]; liabilities: FinanceLiabilityState[];
  mode: "SYNCED_SNAPSHOT"; source: string; asOf: string; connectionCount: number;

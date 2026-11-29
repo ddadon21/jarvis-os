@@ -18,15 +18,35 @@ const DAY = 86_400_000;
 /** Direct provider data older than this is shown as stale. */
 export const LIVE_MAX_AGE_MS = 36 * 60 * 60 * 1000;
 
+/** Manual entries (screenshots) count as current for a week; Plaid pulls for 36 hours. */
+export const MANUAL_MAX_AGE_MS = 7 * DAY;
+
+export function accountTruth(account: FinanceAccountState, state: FinanceRuntimeState, now = Date.now()): Truth {
+  const source = account.dataSource ?? (state.mode === "DIRECT" ? "PLAID" : "SNAPSHOT");
+  const at = Date.parse(account.balanceAsOf || account.balanceUpdatedAt || (source === "PLAID" ? state.asOf : "") || "");
+  const age = Number.isFinite(at) ? now - at : Infinity;
+  const day = Number.isFinite(at) ? new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+  if (source === "PLAID") return age <= LIVE_MAX_AGE_MS ? { kind: "LIVE", label: "PLAID", detail: `Pulled from Plaid ${day}` } : { kind: "STALE", label: "STALE", detail: `Last Plaid pull ${day}` };
+  if (source === "MANUAL") return age <= MANUAL_MAX_AGE_MS ? { kind: "MANUAL", label: `MANUAL · ${day.toUpperCase()}`, detail: `Entered from your screenshot ${day}` } : { kind: "STALE", label: "STALE", detail: `Manual entry from ${day}; send a new screenshot` };
+  return { kind: "STALE", label: "OLD SNAPSHOT", detail: `Old snapshot (${state.source}); not refreshed` };
+}
+
+/** Overall trust in the numbers: CURRENT only when every account is fresh (Plaid or a recent manual entry). */
 export function sourceTruth(state: FinanceRuntimeState, now = Date.now()): Truth {
-  const asOf = Date.parse(state.asOf);
-  const age = Number.isFinite(asOf) ? now - asOf : Infinity;
-  if (state.mode === "DIRECT") {
-    return age <= LIVE_MAX_AGE_MS
-      ? { kind: "LIVE", label: "LIVE", detail: `Direct provider sync · ${state.source}` }
-      : { kind: "STALE", label: "STALE", detail: `Last direct sync ${Math.round(age / DAY)} days ago · ${state.source}` };
+  const truths = state.accounts.map((a) => accountTruth(a, state, now));
+  const stale = truths.filter((t) => t.kind === "STALE").length;
+  if (!truths.length) return { kind: "NOT_CONNECTED", label: "NO ACCOUNTS", detail: "No accounts on record" };
+  if (!stale) {
+    const allPlaid = truths.every((t) => t.kind === "LIVE");
+    return { kind: "LIVE", label: allPlaid ? "LIVE" : "CURRENT", detail: allPlaid ? "All accounts pulled from Plaid" : "Plaid pulls plus your recent manual entries" };
   }
-  return { kind: "MANUAL", label: "SNAPSHOT", detail: `Manual snapshot (${state.source}), not a live bank connection` };
+  if (stale === truths.length) return { kind: "MANUAL", label: "SNAPSHOT", detail: `Old snapshot (${state.source}), not a live bank connection` };
+  return { kind: "STALE", label: "PARTLY STALE", detail: `${stale} of ${truths.length} accounts are on old numbers` };
+}
+
+/** Accounts whose numbers can't be trusted yet. */
+export function staleAccounts(state: FinanceRuntimeState, now = Date.now()) {
+  return state.accounts.filter((a) => accountTruth(a, state, now).kind === "STALE");
 }
 
 /** Oldest per-account balance date, which is what the snapshot's numbers really date from. */
@@ -188,6 +208,7 @@ export function financePlan(state: FinanceRuntimeState, goals: FinanceGoal[], no
   const overdue = views.filter((a) => a.overdue && a.ownership !== "AUTHORIZED_USER");
   const missingApr = ownCards.filter((a) => a.liability?.apr == null || a.liability.apr <= 0);
   const evidence = [
+    ...(staleAccounts(state, now).length ? [`Accounts on old numbers: ${staleAccounts(state, now).map((a) => a.name).join(", ")}`] : []),
     `Data source: ${truth.label.toLowerCase()} — ${truth.detail}`,
     `As of: ${state.asOf.slice(0, 10)}${oldestBalanceDate(state.accounts) ? ` (oldest balance ${oldestBalanceDate(state.accounts)!.slice(0, 10)})` : ""}`,
     `Bank cash (all depository): ${usd(totals.liquidity)} · personal ${usd(totals.personalCash)} · business ${usd(totals.businessCash)}`,
@@ -244,13 +265,15 @@ export function financePlan(state: FinanceRuntimeState, goals: FinanceGoal[], no
   }
 
   if (truth.kind !== "LIVE") {
+    const old = staleAccounts(state, now);
+    const names = old.slice(0, 4).map((a) => a.name.toLowerCase()).join(", ") + (old.length > 4 ? ` and ${old.length - 4} more` : "");
     return {
       primary: {
-        title: "Confirm your real balances first.",
+        title: truth.kind === "MANUAL" ? "Confirm your real balances first." : `Update the ${old.length} account${old.length === 1 ? "" : "s"} still on old numbers.`,
         why: truth.kind === "MANUAL"
-          ? `Every number here is a manual snapshot dated ${state.asOf.slice(0, 10)}, not a live bank feed. JARVIS won't size a money move on numbers it can't trust.`
-          : `The last direct sync is out of date. JARVIS won't size a money move on stale balances.`,
-        action: "Connect live balances (Plaid), or send JARVIS your current balances and card APRs.",
+          ? `Every number here is an old snapshot, not a live bank feed. JARVIS won't size a money move on numbers it can't trust.`
+          : `${names} ${old.length === 1 ? "is" : "are"} still on old numbers, so totals may be wrong. JARVIS won't size a money move until they're current.`,
+        action: "Refresh them through Plaid, or send JARVIS a screenshot of each balance (and card APRs).",
       },
       secondary: { ...moneyMoves[0], title: `Then: ${moneyMoves[0].title}`, why: `${moneyMoves[0].why} (based on the snapshot)` },
       evidence,

@@ -317,6 +317,13 @@ export type FinanceAccountState = {
   balanceUpdatedAt?: string | null;
   balanceAsOf?: string | null;
   balanceFreshness?: string;
+  /** Where this account's numbers came from: PLAID (pulled), MANUAL (Dwight's screenshot/entry), SNAPSHOT (old import). */
+  dataSource?: "PLAID" | "MANUAL" | "SNAPSHOT";
+  /** Last four digits only; full numbers are never stored. */
+  last4?: string | null;
+  /** Issuer status shown on the account, e.g. RESTRICTED. */
+  status?: string | null;
+  note?: string | null;
 };
 
 export type FinanceLiabilityState = {
