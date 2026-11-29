@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRight, ArrowUpRight, Pause, Play, Plus, RotateCw, Trash2 } from "lucide-react";
 import type { StoredLead } from "../lib/jarvis-runtime";
 import {
-  LEAD_FILTERS, LEAD_STATUS_LABEL, isRepeat, leadCounts, leadKind, leadStatus, leadTrail, matchesFilter,
-  type LeadEvent, type LeadFilter, type LeadStatus,
+  LEAD_FILTERS, LEAD_OUTCOMES, LEAD_STATUS_LABEL, annieEconomics, isRepeat, leadCounts, leadKind, leadOutcome, leadStatus, leadTrail, matchesFilter, vettingChecklist,
+  type LeadEvent, type LeadFilter, type LeadOutcome, type LeadStatus, type OutcomeEvent, type RevenueModel,
 } from "../lib/lead-workflow";
 import type { AnnieMail } from "../lib/annie-delivery";
 import {
@@ -29,7 +29,10 @@ const ANNIE_SHEET = "https://docs.google.com/spreadsheets/d/1-1kW5dCvwWapZnBbexl
 const NIGHTLY_SCHEDULE = "1:41 AM ET";
 
 type Deal = SavedDeal & { sourceLeadKey?: string; notes?: string };
-type LeadsPayload = { updatedAt: string | null; total: number; processedFiles: number; leads: StoredLead[]; events?: LeadEvent[]; mail?: AnnieMail; routing: "WEEKDAY" | "WEEKEND" };
+type LeadsPayload = {
+  updatedAt: string | null; total: number; processedFiles: number; leads: StoredLead[]; events?: LeadEvent[]; mail?: AnnieMail; routing: "WEEKDAY" | "WEEKEND";
+  outcomes?: OutcomeEvent[]; revenue?: RevenueModel; sheet?: { syncedAt: string | null; tabs: string[]; count: number; error: string | null };
+};
 type Workforce = ReturnType<typeof useWorkforce>;
 type Sheet = { kind: "lead"; key: string } | { kind: "deal"; id: string } | null;
 
@@ -69,6 +72,8 @@ export default function RealEstateMode({ workforce }: { workforce: Workforce }) 
   const [sort, setSort] = useState<"PROFIT" | "ROI" | "NEWEST" | "STAGE">("PROFIT");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [closeAmount, setCloseAmount] = useState("");
+  const [feeDraft, setFeeDraft] = useState<string | null>(null);
 
   const load = useCallback(async (refresh = false) => {
     try {
@@ -103,6 +108,25 @@ export default function RealEstateMode({ workforce }: { workforce: Workforce }) 
     } finally { setBusy(false); }
   }
 
+  async function post(payload: Record<string, unknown>) {
+    setBusy(true);
+    try {
+      const response = await fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const body = (await response.json()) as { ok?: boolean; error?: string; outcomes?: OutcomeEvent[]; revenue?: RevenueModel; sheet?: LeadsPayload["sheet"] };
+      if (!body.ok) setNotice(body.error ?? body.sheet?.error ?? "Couldn't save that.");
+      return body;
+    } finally { setBusy(false); }
+  }
+  async function setOutcome(key: string, outcome: LeadOutcome) {
+    const amount = outcome === "CLOSED" && closeAmount.trim() ? Number(closeAmount.replace(/[$,]/g, "")) : null;
+    const body = await post({ action: "SET_OUTCOME", keys: [key], outcome, amount });
+    if (body.ok && body.outcomes) { setData((d) => (d ? { ...d, outcomes: body.outcomes } : d)); setCloseAmount(""); setNotice(`Outcome recorded: ${outcome}.`); }
+  }
+  async function syncSheet() {
+    const body = await post({ action: "SYNC_SHEET" });
+    if (body.ok) { setNotice(`Read ${body.sheet?.count ?? 0} leads from Annie's sheet.`); await load(); }
+  }
+
   async function draftForAnnie(keys: string[]) {
     setBusy(true);
     try {
@@ -115,6 +139,12 @@ export default function RealEstateMode({ workforce }: { workforce: Workforce }) 
 
   const leads = data?.leads ?? [];
   const events = data?.events ?? [];
+  const outcomes = data?.outcomes ?? [];
+  const revenue: RevenueModel = data?.revenue ?? { model: "PER_CLOSING", feePerClosing: null };
+  const economics = annieEconomics(leads, outcomes, revenue);
+  const sheetSync = data?.sheet;
+  const nightlyCount = leads.filter((l) => l.origin === "NIGHTLY").length;
+  const legalCount = leads.length - nightlyCount;
   const mail = data?.mail;
   const counts = useMemo(() => leadCounts(leads, events), [leads, events]);
   const maxArv = num(criteria.maxArvPercent);
@@ -222,9 +252,10 @@ export default function RealEstateMode({ workforce }: { workforce: Workforce }) 
       <button type="button" key={lead.key} className={r.lead} onClick={() => setSheet({ kind: "lead", key: lead.key })}>
         <span className={r.leadMain}>
           <strong>{[lead.address, lead.city].filter(Boolean).join(", ") || lead.ownerOrEstate || "Address not confirmed"}</strong>
-          <small>{leadKind(lead)} · FOUND {day(lead.dateFound)}{lead.saleDate ? ` · SALE ${lead.saleDate}` : ""}{facts ? ` · ${facts}` : ""}</small>
+          <small>{lead.origin === "NIGHTLY" ? `NIGHTLY · ${lead.tab ?? ""} · ` : "LEGAL NOTICE · "}{leadKind(lead)} · FOUND {day(lead.dateFound)}{lead.saleDate ? ` · SALE ${lead.saleDate}` : ""}{facts ? ` · ${facts}` : ""}</small>
         </span>
         <span className={r.leadTags}>
+          {lead.status ? <Tag tone={/hot/i.test(lead.status) ? "bad" : /warm/i.test(lead.status) ? "warn" : ""}>{lead.status.toUpperCase()}</Tag> : null}
           {isRepeat(lead) ? <Tag tone="warn">REPEAT</Tag> : null}
           <Tag tone={st === "NEEDS_VETTING" ? "warn" : st === "PASSED" ? "bad" : st === "READY_FOR_ANNIE" || st === "DRAFTED_FOR_ANNIE" ? "live" : ""}>{LEAD_STATUS_LABEL[st]}</Tag>
         </span>
@@ -236,7 +267,7 @@ export default function RealEstateMode({ workforce }: { workforce: Workforce }) 
       <header className={s.sceneHead}>
         <span className={s.kicker}>ANNIE LEAD BUSINESS</span>
         <h2 className={s.sceneTitle}>LEADS</h2>
-        <span className={s.meta}>{counts.total} LEGAL-NOTICE LEADS IN JARVIS · UPDATED {when(data?.updatedAt)}</span>
+        <span className={s.meta}>{nightlyCount} NIGHTLY (ANNIE&apos;S SHEET{sheetSync?.syncedAt ? `, READ ${when(sheetSync.syncedAt)}` : ""}) · {legalCount} LEGAL-NOTICE</span>
       </header>
       <div className={r.flow} aria-label="Lead flow">
         <span><b>{counts.total}</b>FOUND</span><ArrowRight size={12} />
@@ -251,14 +282,22 @@ export default function RealEstateMode({ workforce }: { workforce: Workforce }) 
         {visible.length ? visible.slice(0, 80).map(leadRow) : (
           <div className={s.emptyState}>
             <p>{leads.length ? "No leads match this filter." : "No legal-notice leads on file."}</p>
-            <small>{leads.length ? "Try another filter." : "Drop this week's Gwinnett legal-notice PDF into leadgen\\inbox; the Lead Generator reads it on its next run."}</small>
+            <small>{leads.length ? "Try another filter." : "No nightly leads read from Annie's sheet yet, and no legal-notice PDFs in leadgen\\inbox."}</small>
           </div>
         )}
         {visible.length > 80 ? <p className={s.note}>Showing 80 of {visible.length}.</p> : null}
       </section>
+      {sheetSync?.error ? (
+        <div className={r.approve}>
+          <small>{sheetSync.error}</small>
+          {/reconnect|permission/i.test(sheetSync.error) ? <a className={s.engage} href="/api/integrations/google/connect">ALLOW READING ANNIE&apos;S SHEET</a> : null}
+          <button type="button" className={s.textLink} disabled={busy} onClick={() => void syncSheet()}><RotateCw size={11} /> TRY AGAIN</button>
+        </div>
+      ) : null}
       <p className={s.footnote}>
-        The nightly vetted lists (FSBO, tired landlords and more, 20 a day) live in your master sheet, which JARVIS can&apos;t read directly:{" "}
-        <a className={s.textLink} href={MASTER_SHEET} target="_blank" rel="noopener noreferrer">MASTER SHEET <ArrowUpRight size={10} /></a>
+        Nightly leads are read (read-only) from Annie&apos;s Google Sheet every 30 minutes; the run itself works in your{" "}
+        <a className={s.textLink} href={MASTER_SHEET} target="_blank" rel="noopener noreferrer">MASTER SHEET <ArrowUpRight size={10} /></a>{" "}
+        <button type="button" className={s.textLink} disabled={busy} onClick={() => void syncSheet()}><RotateCw size={10} /> READ NOW</button>
       </p>
     </div>
   );
@@ -309,14 +348,26 @@ export default function RealEstateMode({ workforce }: { workforce: Workforce }) 
         {mail?.connected && mail.replies.length ? <p className={s.note}>Annie replied {mail.replies.length} time{mail.replies.length === 1 ? "" : "s"} in the last 60 days · latest “{mail.replies[0].subject}” {day(mail.replies[0].at)}.</p> : null}
       </section>
 
-      <dl className={s.telemetry}>
-        <div><dt>OUTCOMES</dt><dd className={f.muted}>NOT TRACKED</dd></div>
-        <div><dt>REVENUE MODEL</dt><dd className={f.muted}>NOT SET</dd></div>
-        <div><dt>CLOSE RATE</dt><dd className={f.muted}>—</dd></div>
-        <div><dt>VALUE / LEAD</dt><dd className={f.muted}>—</dd></div>
-      </dl>
+      <section className={s.block}>
+        <h3>RESULTS · PAID PER CLOSING</h3>
+        <dl className={s.telemetry}>
+          <div><dt>DELIVERED</dt><dd>{economics.delivered}</dd></div>
+          <div><dt>CONTACTED</dt><dd>{economics.contacted}</dd></div>
+          <div><dt>CLOSINGS</dt><dd>{economics.closings}</dd></div>
+          <div><dt>EARNED</dt><dd>{economics.closings ? money(economics.realized) : "$0"}</dd></div>
+        </dl>
+        <p className={s.note}>
+          Delivered = leads in Annie&apos;s sheet. Contacted comes from her Contacted / Call Result columns or what you record on a lead. Earned counts only closings you record with the amount received.
+          {economics.closeRate != null && economics.closings ? ` Close rate ${(economics.closeRate * 100).toFixed(1)}%.` : ""}
+          {economics.valuePerLead != null ? ` ${money(economics.valuePerLead)} per lead delivered.` : ""}
+          {economics.unpricedClosings ? ` ${economics.unpricedClosings} closing(s) have no amount yet.` : ""}
+        </p>
+        <div className={s.fieldRow}>
+          <label>FEE PER CLOSING (EXPECTED) $<input inputMode="decimal" value={feeDraft ?? (revenue.feePerClosing != null ? String(revenue.feePerClosing) : "")} placeholder="not set" onChange={(e) => setFeeDraft(e.target.value)} /></label>
+          <button type="button" className={s.textLink} disabled={busy || feeDraft == null} onClick={() => void post({ action: "SET_REVENUE", feePerClosing: feeDraft?.trim() ? Number(feeDraft.replace(/[$,]/g, "")) : null }).then((b) => { if (b.ok && b.revenue) { setData((d) => (d ? { ...d, revenue: b.revenue } : d)); setFeeDraft(null); } })}>SAVE</button>
+        </div>
+      </section>
       <p className={s.footnote}>
-        Outcomes and revenue appear once you decide how Annie pays you and how outcomes get recorded.{" "}
         <a className={s.textLink} href={ANNIE_SHEET} target="_blank" rel="noopener noreferrer">ANNIE&apos;S SHEET <ArrowUpRight size={10} /></a>
       </p>
     </div>
@@ -466,7 +517,16 @@ export default function RealEstateMode({ workforce }: { workforce: Workforce }) 
               <span>LEAD GENERATOR</span><ArrowRight size={10} /><span>LEADS</span>
               {leadTrail(selectedLead, events).map((e, i) => <span key={i}><ArrowRight size={10} /> {LEAD_STATUS_LABEL[e.status]} <small>{day(e.at)}</small></span>)}
             </div>
+            <section className={s.block}>
+              <h3>VETTED = READY FOR ANNIE TO CALL</h3>
+              {vettingChecklist(selectedLead).map((item) => <p key={item.label} className={item.done ? r.ok : r.fail}><b>{item.done ? "✓" : "○"} {item.label}</b> {item.detail}</p>)}
+            </section>
             {([
+              ...(selectedLead.origin === "NIGHTLY" ? [
+                ["CONTACT", [["Owner Phone", selectedLead.phone], ["DNC Checked", selectedLead.dncChecked ? "TRUE" : "FALSE"], ["Mailing Address", selectedLead.representativeAddress]]],
+                ["VETTING", [["Status", selectedLead.status], ["Notes", selectedLead.notes], ["Comps", selectedLead.comps], ["Days on Market", selectedLead.daysOnMarket], ["Views / Saves", [selectedLead.views, selectedLead.saves].filter(Boolean).join(" / ")], ["Year Built", selectedLead.yearBuilt], ["Tab", selectedLead.tab]]],
+                ["ANNIE'S CALLS", [["Contacted", selectedLead.contacted ? "TRUE" : "FALSE"], ["Call Result", selectedLead.callResult], ["Call Notes", selectedLead.callNotes]]],
+              ] as Array<[string, Array<[string, string | undefined]>]> : []),
               ["PROPERTY", [["Address", selectedLead.address], ["City", selectedLead.city], ["Area / County", selectedLead.area], ["Price", selectedLead.price], ["Beds", selectedLead.beds], ["Baths", selectedLead.baths], ["Sqft", selectedLead.sqft], ["$/Sqft", selectedLead.pricePerSqft], ["Listing Link", selectedLead.listingLink]]],
               ["NOTICE", [["Lead Type", selectedLead.leadType], ["Sale Date", selectedLead.saleDate], ["Parcel", selectedLead.parcel], ["First Read / Flags", selectedLead.firstRead], ["Vetted?", selectedLead.vetted ? "TRUE" : "FALSE"], ["Repeat?", selectedLead.repeat || "No"]]],
               ["OWNER / ESTATE", [["Owner / Estate", selectedLead.ownerOrEstate], ["Personal Representative", selectedLead.representative], ["Rep. Mailing Address", selectedLead.representativeAddress]]],
@@ -480,8 +540,15 @@ export default function RealEstateMode({ workforce }: { workforce: Workforce }) 
                 ))}
               </section>
             ))}
+            <section className={s.block}>
+              <h3>OUTCOME{leadOutcome(selectedLead, outcomes).outcome ? ` · ${leadOutcome(selectedLead, outcomes).outcome} (${leadOutcome(selectedLead, outcomes).source})` : " · NONE RECORDED"}</h3>
+              <div className={s.kinds} role="group" aria-label="Record outcome">
+                {LEAD_OUTCOMES.map((o) => <button key={o} type="button" disabled={busy} aria-pressed={leadOutcome(selectedLead, outcomes).outcome === o} onClick={() => void setOutcome(selectedLead.key, o)}>{o}</button>)}
+              </div>
+              <div className={s.fieldRow}><label>AMOUNT RECEIVED (FOR CLOSED) $<input inputMode="decimal" value={closeAmount} placeholder="optional" onChange={(e) => setCloseAmount(e.target.value)} /></label></div>
+            </section>
             <div className={r.actions}>
-              <button type="button" className={s.engage} disabled={busy} onClick={() => void setStatus([selectedLead.key], "VETTED")}>MARK VETTED</button>
+              <button type="button" className={s.engage} disabled={busy} onClick={() => void setStatus([selectedLead.key], "VETTED")}>{vettingChecklist(selectedLead).every((i) => i.done) ? "MARK VETTED" : `MARK VETTED ANYWAY (${vettingChecklist(selectedLead).filter((i) => !i.done).length} MISSING)`}</button>
               <button type="button" className={s.engage} disabled={busy} onClick={() => void setStatus([selectedLead.key], "READY_FOR_ANNIE")}>READY FOR ANNIE</button>
               <button type="button" className={s.textLink} disabled={busy} onClick={() => moveToPipeline(selectedLead)}>MOVE TO MY PIPELINE</button>
               <button type="button" className={s.textLink} disabled={busy} onClick={() => void setStatus([selectedLead.key], "HELD")}>HOLD</button>

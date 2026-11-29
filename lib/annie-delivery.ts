@@ -8,7 +8,7 @@
  */
 import { createGmailDraft, googleAccessToken } from "./google-workspace";
 import { readStoredJson, writeStoredJson, type StoredLead } from "./jarvis-runtime";
-import { annieDraftBody, type LeadEvent } from "./lead-workflow";
+import { annieDraftBody, type LeadEvent, type OutcomeEvent, type RevenueModel } from "./lead-workflow";
 
 const EVENTS_KEY = "lead-events-v1";
 const MAX_EVENTS = 5000;
@@ -26,6 +26,28 @@ export async function appendLeadEvents(events: LeadEvent[]) {
   const current = await getLeadEvents();
   const next = [...current, ...events].slice(-MAX_EVENTS);
   await writeStoredJson(EVENTS_KEY, next);
+  return next;
+}
+
+const OUTCOMES_KEY = "lead-outcomes-v1";
+const REVENUE_KEY = "annie-revenue-model-v1";
+
+export async function getOutcomes(): Promise<OutcomeEvent[]> {
+  const stored = await readStoredJson<OutcomeEvent[]>(OUTCOMES_KEY).catch(() => null);
+  return Array.isArray(stored) ? stored : [];
+}
+export async function appendOutcomes(events: OutcomeEvent[]) {
+  const next = [...(await getOutcomes()), ...events].slice(-MAX_EVENTS);
+  await writeStoredJson(OUTCOMES_KEY, next);
+  return next;
+}
+export async function getRevenueModel(): Promise<RevenueModel> {
+  const stored = await readStoredJson<RevenueModel>(REVENUE_KEY).catch(() => null);
+  return { model: "PER_CLOSING", feePerClosing: typeof stored?.feePerClosing === "number" ? stored.feePerClosing : null };
+}
+export async function setRevenueModel(feePerClosing: number | null) {
+  const next: RevenueModel = { model: "PER_CLOSING", feePerClosing };
+  await writeStoredJson(REVENUE_KEY, next);
   return next;
 }
 

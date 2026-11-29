@@ -17,6 +17,8 @@ export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.compose",
+  // Read-only: JARVIS reads the nightly lead tabs in Ms. Annie's Google Sheet (never edits it).
+  "https://www.googleapis.com/auth/spreadsheets.readonly",
 ];
 
 type GoogleTokenRecord = {

@@ -48,6 +48,16 @@ Read this whole file, then the "Lead Agent Notes" tab, before doing anything.
 - Already listed with an agent.
 - Seller says "no realtor"/"no agents": not a listing lead; at most a buyer-side note, mark Watch.
 
+## What "vetted" means (Dwight, Nov 29)
+A lead is **vetted** only when Ms. Annie could pick up the phone right now:
+- **Contact info:** every contact detail we can legally get (owner/listing phone, mailing address), with the
+  phone **DNC-checked** before it goes to her.
+- **Owner:** who owns it (name/type, how long, homestead/absentee) from county records or the listing.
+- **Property notes:** facts-only notes on the property and situation, ending "Possible angle: ...".
+- **Property facts:** address, price, beds/baths/sqft, and comps where available.
+If any of these is still TBD, the lead is not vetted yet. JARVIS checks these same four (plus DNC) on every lead.
+Annie pays Dwight **per closing**.
+
 ## Vetting workflow (per lead)
 1. Listing page: days on market, views/saves, phone, description, price history, "no agents" /
    "buyer's expense" / "will pay buyer's agent" language, photo quality.

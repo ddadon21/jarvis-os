@@ -647,6 +647,22 @@ export type StoredLead = {
   area?: string;
   /** "Repeat?" column: blank when first seen, otherwise the worker's repeat note. */
   repeat?: string;
+  /** Where the lead came from: the legal-notice worker, or the nightly run (Annie's Google Sheet). */
+  origin?: "LEGAL_NOTICE" | "NIGHTLY";
+  /** Nightly-sheet columns (vetting + Annie's call tracking). */
+  tab?: string;
+  phone?: string;
+  dncChecked?: boolean;
+  status?: string;
+  notes?: string;
+  comps?: string;
+  daysOnMarket?: string;
+  yearBuilt?: string;
+  views?: string;
+  saves?: string;
+  contacted?: boolean;
+  callResult?: string;
+  callNotes?: string;
 };
 export type LeadStore = { updatedAt: string | null; leads: StoredLead[]; processedFiles: string[] };
 
