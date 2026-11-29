@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useJarvisVoice } from "../jarvis-voice";
 import JarvisPresence from "../jarvis-presence";
 import JarvisLocalClock from "../jarvis-local-clock";
@@ -36,7 +35,6 @@ function modeFromUrl(): Mode {
  */
 export default function AmbientPage() {
   const { voiceState, caption } = useJarvisVoice();
-  const router = useRouter();
   const [mode, setMode] = useState<Mode>("home");
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -94,11 +92,10 @@ export default function AmbientPage() {
         {navOpen ? (
           <div className={styles.modeMenu} role="menu">
             <button type="button" role="menuitem" className={mode === "home" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("home"); }}>HOME</button>
-            <button type="button" role="menuitem" className={mode === "trading" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("trading"); }}>TRADING</button>
-            <button type="button" role="menuitem" onClick={() => router.push("/work")}>WORK</button>
-            <button type="button" role="menuitem" className={mode === "finance" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("finance"); }}>FINANCE</button>
             <button type="button" role="menuitem" className={mode === "life" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("life"); }}>LIFE</button>
             <button type="button" role="menuitem" className={mode === "realestate" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("realestate"); }}>REAL ESTATE</button>
+            <button type="button" role="menuitem" className={mode === "trading" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("trading"); }}>TRADING</button>
+            <button type="button" role="menuitem" className={mode === "finance" ? styles.modeCurrent : ""} onClick={() => { setNavOpen(false); switchMode("finance"); }}>FINANCES</button>
           </div>
         ) : null}
       </div>
