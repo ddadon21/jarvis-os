@@ -111,3 +111,9 @@
 }
 
 .homeCorner { position: fixed; left: var(--jv-edge-l); bottom: var(--jv-edge-b); z-index: var(--z-controls); }
+
+/* The JARVIS dropdown opens over the Trading telemetry strip (HUD sits at --z-hud). */
+.modeMark:has(.modeMenu) { z-index: calc(var(--z-mini) + 10) !important; }
+.modeMenu { background: rgba(6, 6, 8, 0.98); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.7); }
+.modeMenu button { min-height: var(--jv-touch, 44px); }
+@media (pointer: fine) { .modeMenu button { min-height: 0; } }
