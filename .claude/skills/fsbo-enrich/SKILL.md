@@ -26,11 +26,15 @@ or Annie checks the number.
    "will pay buyer's agent", "buyer's agent commission", "as-is", "motivated", "price reduced",
    "relocating", "estate", "tenant occupied", plus `readAt` (ISO time) and `source: "Zillow via Agent Reach"`.
    If the listing is no longer FSBO (listed with an agent) or is off market, record that in `flags`.
-4. **Save** to `leadgen/enrich/YYYY-MM-DD.json` (today, New York time) as `{ "readAt": ..., "leads": [...] }`,
-   merging with today's file if it exists. Then:
-   `git add leadgen/enrich && git commit -m "FSBO details for <date> (Agent Reach)" && git push origin claude/vibrant-turing-xl9x8l`
-   (pull/merge first if the push is rejected; never force). If pushing isn't possible, say so.
-5. **If a Google Sheets write tool is available AND Dwight asked to fill the sheet:** fill only blank/TBD
-   cells in Annie's newest tab — Owner Phone, Days on Market, Views, Saves — and append
-   "Listing: <one-line summary of the description + flags>" to Notes. Never overwrite something already there.
+4. **Save locally only:** write `leadgen/enrich/YYYY-MM-DD.json` (New York date) as
+   `{ "readAt": ..., "leads": [...] }`. This folder is git-ignored: **never commit or push seller
+   phone numbers to git.**
+5. **Put the facts in the master lead sheet** (where the 5:47 AM run looks): if a Claude Docs tool can
+   open the Claude Sheet "Gwinnett Seller Leads" (https://claude.ai/artifact/MhrA1b7tcEP25nWeHbAuA7),
+   find each lead's row in the newest "<Mon D> Leads" tab and fill only blank / TBD / "not confirmed"
+   cells: Days on Market (E), Owner Phone (F), Views (T), Saves (U); add the listing facts and flags to
+   Notes (I), keeping the note ending "Possible angle: …". Credit "Zillow listing (Agent Reach, <date>)".
+   DNC Checked (G) stays FALSE. Never touch Annie's Google Sheet (the morning run copies the tab there).
+   No Claude Docs tool on this PC → don't improvise: show Dwight the table so he can paste it to Claude
+   in the JARVIS chat, which fills the sheet.
 6. Report a short table: address · phone · days · views/saves · flags, plus anything blocked.

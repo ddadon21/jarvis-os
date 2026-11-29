@@ -23,3 +23,4 @@ __pycache__/
 leadgen/inbox/*
 !leadgen/inbox/.gitkeep
 ui-check/
+leadgen/enrich/*.json

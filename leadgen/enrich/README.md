@@ -1,3 +1,3 @@
-FSBO details read from Zillow listings by Agent Reach on Dwight's PC (`fsbo-enrich` skill), one JSON
-file per day. The nightly lead run uses them to fill Owner Phone / Days on Market / Views / Saves /
-Notes. Facts only; phones are not DNC-checked until Dwight or Annie checks them.
+Local-only folder (git-ignored except this README): the `fsbo-enrich` skill on Dwight's PC saves what
+Agent Reach read from Zillow FSBO listings here, then writes the facts straight into the master lead
+sheet. Seller phone numbers never go into git.

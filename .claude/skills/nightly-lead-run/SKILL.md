@@ -9,8 +9,8 @@ description: Run Dwight's nightly lead list for Ms. Annie end to end (master Cla
    "Lead Agent Notes" tab. Follow approved lessons only.
 2. **Weekend check** (New York time): Saturday/Sunday → do the vetting/building in the master, but
    NOTHING for Annie (no sheet copy, no draft). Email Dwight the full list instead.
-3. `git pull`, then use `leadgen/enrich/*.json` (FSBO phones, days, views/saves, descriptions read on
-   Dwight's PC by Agent Reach) to fill TBD cells, as the PLAYBOOK says. Then finish the newest unvetted day tab first; only then build a new "<Mon D> Leads" tab with 20 new,
+3. FSBO phones, days, views/saves and descriptions read on Dwight's PC (Agent Reach) are already in the
+   master's newest tab, credited "Agent Reach"; keep them. Then finish the newest unvetted day tab first; only then build a new "<Mon D> Leads" tab with 20 new,
    non-repeating leads (check every tab). Vet each lead until it meets **vetted** (PLAYBOOK): contact
    info with DNC check, owner, property notes ending "Possible angle: …", property facts and comps.
    TBD = not vetted. Never guess; write "not confirmed".
