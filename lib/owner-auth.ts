@@ -9,7 +9,9 @@
 
 export const OWNER_COOKIE = "jarvis_owner";
 export const OWNER_HEADER = "x-jarvis-owner";
-export const SESSION_DAYS = 30;
+export const SESSION_DAYS = 365;
+/** Re-issue the cookie on any visit once this many days of the year have passed, so an owner who uses JARVIS never has to log in again. */
+export const SESSION_RENEW_AFTER_DAYS = 7;
 
 const encoder = new TextEncoder();
 
@@ -65,6 +67,22 @@ export async function verifyOwnerSession(value: string | null | undefined, now =
   const expires = Number(parts[1]);
   if (!Number.isFinite(expires) || expires < now) return false;
   return safeEqual(parts[2], await hmac(`${parts[0]}.${parts[1]}`, secret));
+}
+
+/** Expiry (ms) of a verified session cookie value, or null. */
+export function sessionExpiry(value: string | null | undefined) {
+  const expires = Number(value?.split(".")[1]);
+  return Number.isFinite(expires) ? expires : null;
+}
+
+export function sessionNeedsRenewal(value: string | null | undefined, now = Date.now()) {
+  const expires = sessionExpiry(value);
+  if (expires === null) return false;
+  return expires - now < (SESSION_DAYS - SESSION_RENEW_AFTER_DAYS) * 86_400_000;
+}
+
+export function ownerCookieHeader(session: string, secure: boolean) {
+  return `${OWNER_COOKIE}=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure ? "; Secure" : ""}`;
 }
 
 export async function passcodeMatches(candidate: string) {

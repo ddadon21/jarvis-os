@@ -3,6 +3,9 @@ import {
   OWNER_COOKIE,
   OWNER_HEADER,
   automationSecrets,
+  createOwnerSession,
+  ownerCookieHeader,
+  sessionNeedsRenewal,
   ownerAuthConfigured,
   ownerAuthRequired,
   verifyOwnerSession,
@@ -61,7 +64,16 @@ export async function middleware(request: NextRequest) {
   const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (bearer && automationSecrets().includes(bearer)) return forwardAsOwner(request, true);
 
-  if (await verifyOwnerSession(request.cookies.get(OWNER_COOKIE)?.value)) return forwardAsOwner(request, true);
+  const cookie = request.cookies.get(OWNER_COOKIE)?.value;
+  if (await verifyOwnerSession(cookie)) {
+    const response = forwardAsOwner(request, true);
+    // Sliding session: every visit pushes the expiry a year out, so the owner stays logged in.
+    if (sessionNeedsRenewal(cookie)) {
+      const renewed = await createOwnerSession();
+      if (renewed) response.headers.append("Set-Cookie", ownerCookieHeader(renewed, request.nextUrl.protocol === "https:"));
+    }
+    return response;
+  }
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json(
