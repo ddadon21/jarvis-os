@@ -455,12 +455,15 @@ internal sealed class ExecutionParser
 
         var compact = rows.Select(row =>
         {
-            var match = Regex.Match(row.Text.Trim(), @"^(Buy|Sell)\s+(\d+(?:\.\d+)?)\s+(Limit|Stop|Market)\b", RegexOptions.IgnoreCase);
+            var text = CleanChipText(row.Text);
+            var match = Regex.Match(text, @"^(Buy|Sell)\s+(\d+(?:\.\d+)?)\s+(Limit|Stop|Market)\b", RegexOptions.IgnoreCase);
             if (!match.Success)
             {
-                var reversed = Regex.Match(row.Text.Trim(), @"^(\d+(?:\.\d+)?)\s+(Buy|Sell)\s+(Limit|Stop|Market)\b", RegexOptions.IgnoreCase);
+                // "1 Sell limit", "1 | Sell stop" (TradingView exit chips), or "Sell limit" when the quantity box was not read.
+                var reversed = Regex.Match(text, @"^(?:(\d+(?:\.\d+)?)\s+)?(Buy|Sell)\s+(Limit|Stop)\b", RegexOptions.IgnoreCase);
                 if (!reversed.Success) return null;
-                return new ReconstructedOrder(reversed.Groups[2].Value.ToUpperInvariant(), ParseNumber(reversed.Groups[1].Value),
+                return new ReconstructedOrder(reversed.Groups[2].Value.ToUpperInvariant(),
+                    reversed.Groups[1].Success ? ParseNumber(reversed.Groups[1].Value) : null,
                     reversed.Groups[3].Value.ToUpperInvariant(), FindOrderPrice(rows, row), null, null, row);
             }
             return new ReconstructedOrder(match.Groups[1].Value.ToUpperInvariant(), ParseNumber(match.Groups[2].Value),
@@ -608,11 +611,20 @@ internal sealed class ExecutionParser
     {
         return rows.Select(row =>
         {
+            var text = CleanChipText(row.Text);
             var match = Regex.Match(
-                row.Text.Trim(),
-                @"^([+−-]?\d+(?:\.\d+)?)\s+([+−-]?)\s*([\d,]+(?:\.\d+)?)\s+USD\s*[x×✕]?$",
+                text,
+                @"^([+−-]?\d+(?:\.\d+)?)\s+([+−-]?)\s*([\d,]+(?:\.\d+)?)\s+USD\b",
                 RegexOptions.IgnoreCase);
-            if (!match.Success) return null;
+            if (!match.Success)
+            {
+                // The quantity box was not read: "+14.00 USD". Quantity 0 = unknown, resolved from the exits.
+                var bare = Regex.Match(text, @"^([+−-])\s*([\d,]+\.\d{2})\s+USD\b", RegexOptions.IgnoreCase);
+                if (!bare.Success) return null;
+                var amount = ParseNumber(bare.Groups[2].Value.Replace(",", ""));
+                if (amount is null) return null;
+                return new LiveMoneyRow(row, "", 0, bare.Groups[1].Value == "+" ? amount.Value : -amount.Value);
+            }
             var signedQuantity = ParseSignedNumber(match.Groups[1].Value);
             var pnl = ParseNumber(match.Groups[3].Value.Replace(",", ""));
             if (signedQuantity is null || pnl is null) return null;
@@ -641,9 +653,29 @@ internal sealed class ExecutionParser
         if (position is null) return null;
 
         var quantity = Math.Abs(position.SignedQuantity);
-        if (quantity <= 0 || symbol is null) return null;
+        if (quantity <= 0) quantity = QuantityBoxLeftOf(rows, position.Row) ?? 0;
+        if (quantity <= 0)
+        {
+            // Bare "+14.00 USD" chip: only a position when same-side exit orders agree on the size.
+            var sizes = orders.Where(order => order.Quantity is not null).Select(order => order.Quantity!.Value).Distinct().ToList();
+            var sides = orders.Select(order => order.Action).Distinct().ToList();
+            if (sides.Count != 1) return null;
+            if (sizes.Count == 0)
+            {
+                // Neither the chip nor the exits showed a size: read the exits' own quantity boxes.
+                sizes = orders.Select(order => QuantityBoxLeftOf(rows, order.Anchor)).Where(q => q is not null).Select(q => q!.Value).Distinct().ToList();
+            }
+            var stopLimit = orders.Any(order => order.Type == "STOP") && orders.Any(order => order.Type == "LIMIT");
+            if (sizes.Count == 1) quantity = sizes[0];
+            else if (sizes.Count == 0 && stopLimit)
+                // A P&L chip plus a same-side stop AND limit is a live bracketed position; the size is
+                // derived from P&L / (price move x contract point value), or left blank for the sticky read.
+                quantity = QuantityFromPnl(symbol, FindOrderPrice(rows, position.Row), FindCurrentPrice(rows, position.Row), position.Pnl) ?? 0;
+            else return null;
+        }
+        if (symbol is null) return null;
 
-        var exits = orders.Where(order => order.Quantity == quantity).ToList();
+        var exits = orders.Where(order => order.Quantity == quantity || order.Quantity is null).ToList();
         var actions = exits.Select(order => order.Action).Distinct().ToList();
 
         string? side = position.SignedQuantity < 0
@@ -667,7 +699,7 @@ internal sealed class ExecutionParser
 
         return string.Join("|", new[] {
             "JARVIS_OCR_EXECUTION", "STATUS=OPEN", $"SYMBOL={symbol}", $"SIDE={side}",
-            $"QTY={Format(quantity)}", "TYPE=", $"ENTRY={Format(entry)}",
+            $"QTY={(quantity > 0 ? Format(quantity) : "")}", "TYPE=", $"ENTRY={Format(entry)}",
             $"CURRENT={Format(FindCurrentPrice(rows, position.Row))}",
             $"STOP={Format(stop)}",
             $"TARGET={Format(target)}", $"PNL={Format(position.Pnl)}"
@@ -689,6 +721,47 @@ internal sealed class ExecutionParser
             if (price is not null) return price;
         }
         return null;
+    }
+
+    /// <summary>
+    /// TradingView draws the quantity in its own box ("1 | Sell limit", "1 | +14.00 USD"); OCR reads the
+    /// divider as |, I, l or !, glues "USD" to the amount, and may append the contract label on the same line.
+    /// </summary>
+    /// <summary>Exchange dollar value of one full point per contract (CME specs).</summary>
+    private static readonly Dictionary<string, double> PointValue = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["MNQ"] = 2, ["NQ"] = 20, ["MES"] = 5, ["ES"] = 50, ["MYM"] = 0.5, ["YM"] = 5,
+        ["M2K"] = 5, ["RTY"] = 50, ["MGC"] = 10, ["GC"] = 100,
+    };
+
+    private static double? QuantityFromPnl(string? symbol, double? entry, double? current, double pnl)
+    {
+        if (symbol is null || entry is null || current is null || !PointValue.TryGetValue(symbol, out var pv)) return null;
+        var move = Math.Abs(current.Value - entry.Value) * pv;
+        if (move < 0.01 || Math.Abs(pnl) < 0.01) return null;
+        var q = Math.Abs(pnl) / move;
+        var rounded = Math.Round(q);
+        return rounded >= 1 && Math.Abs(q - rounded) <= 0.15 ? rounded : null;
+    }
+
+    /// <summary>TradingView's quantity box ("1") read as a separate OCR row on the same line, just left of the chip.</summary>
+    private static double? QuantityBoxLeftOf(List<OcrRow> rows, OcrRow chip)
+    {
+        var box = rows
+            .Where(row => !ReferenceEquals(row, chip) && Regex.IsMatch(row.Text.Trim(), @"^\d{1,3}$"))
+            .Where(row => VerticalDistance(row, chip) <= 10 && row.X < chip.X && chip.X - (row.X + row.Width) <= 40)
+            .OrderBy(row => chip.X - (row.X + row.Width))
+            .FirstOrDefault();
+        return box is null ? null : ParseNumber(box.Text.Trim());
+    }
+
+    internal static string CleanChipText(string text)
+    {
+        var cleaned = Regex.Replace(text.Trim(), @"^[•·]\s*", "");
+        cleaned = Regex.Replace(cleaned, @"^([+−-]?\d+(?:\.\d+)?)\s*[|/!]\s*", "$1 ");
+        cleaned = Regex.Replace(cleaned, @"^([+−-]?\d+(?:\.\d+)?)\s+[Il]\s+(?=[+−-]|Buy|Sell)", "$1 ", RegexOptions.IgnoreCase);
+        cleaned = Regex.Replace(cleaned, @"(\d)\s*USD", "$1 USD", RegexOptions.IgnoreCase);
+        return Regex.Replace(cleaned, @"\s+", " ");
     }
 
     private static double? ParseSignedNumber(string raw)
@@ -1012,7 +1085,7 @@ internal sealed class ExecutionParser
     private static double? ExtractPrice(string text)
     {
         text = NormalizeNumerals(text);
-        var matches = Regex.Matches(text, @"(?<![\d$])\d{1,3}(?:,\d{3})+(?:\.\d{1,4})?|(?<![\d$])\d{4,6}(?:\.\d{1,4})?");
+        var matches = Regex.Matches(text, @"(?<![\d$A-Za-z])\d{1,3}(?:,\d{3})+(?:\.\d{1,4})?|(?<![\d$A-Za-z])\d{4,6}(?:\.\d{1,4})?");
         foreach (Match match in matches)
         {
             var raw = match.Value.Replace(",", "");

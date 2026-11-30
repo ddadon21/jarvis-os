@@ -478,6 +478,39 @@ internal static class ReaderTests
         var noPosition = ExecutionParser.TryBuildExecution(live);
         check("legacy exits alone never fabricate a fill", noPosition is null || !noPosition.Contains("STATUS=OPEN"), noPosition);
 
+        // Real MNQ long (Dwight, Nov 30): exit chips "1 | Sell limit/stop", position chip "1 | +14.00 USD" beside MNQZ2026.
+        // OCR variants: divider read as | or I, glued USD, contract label on the chip line, quantity boxes missing or separate.
+        foreach (var (chip, sellLimit, sellStop) in new[] {
+            ("1 +14.00 USD", "1 Sell limit", "1 Sell stop"),
+            ("1 | +14.00 USD", "1 | Sell limit", "1 | Sell stop"),
+            ("1 +14.00USD", "1 Sell limit", "1 Sell stop"),
+            ("1 +14.00 USD MNQZ2026", "1 Sell limit", "1 Sell stop"),
+            ("+14.00 USD", "Sell limit", "Sell stop"),
+            ("+14.00 USD ", "Sell limit ", "Sell stop "),
+            ("1 I +14.00 USD", "1 I Sell limit", "1 I Sell stop"),
+        })
+        {
+            var mnq = new List<OcrRow>
+            {
+                Row("Micro E-mini Nasdaq-100 Index Futures · 30 · CME", 160, 60, 620),
+                Row("O27,036.50 H27,075.00 L27,036.25 C27,067.75 +30.75 (+0.11%) Vol6.28K", 930, 120, 620),
+                Row("27,068.50", 355, 115, 110), Row("BUY", 385, 140, 40),
+                Row("Kill Zones", 120, 160, 100),
+                Colored(sellLimit, 1490, 555, "RED", 110), Colored("27,299.75", 1690, 565, "RED", 78), Row("27,300.00", 1690, 543, 78),
+                Colored(chip, 1470, 905, "BLUE", 110), Row("MNQZ2026", 1595, 895, 70), Colored("27,060.75", 1675, 937, "BLUE", 78),
+                Row("High", 1635, 870, 30), Row("27,084.50", 1680, 872, 70), Row("27,067.75", 1680, 895, 70), Row("25:23", 1680, 913, 40),
+                Colored(sellStop, 1470, 1083, "RED", 100), Colored("26,936.00", 1660, 1080, "RED", 78),
+                Row("27,000.00", 1675, 990, 70), Row("27,121.50", 1675, 820, 70),
+            };
+            if (chip.EndsWith(' ')) { mnq.Add(Colored("1", 1452, 905, "BLUE", 12)); mnq.Add(Colored("1", 1472, 555, "RED", 12)); mnq.Add(Colored("1", 1452, 1083, "RED", 12)); }
+            foreach (var (t, k) in new[] { "12:00", "25", "26", "09:00", "27", "29", "03:00", "Dec" }.Select((t, k) => (t, k))) mnq.Add(Row(t, 140 + k * 140, 1330));
+            var raw = ExecutionParser.TryBuildExecution(mnq, "MNQ1!") ?? ExecutionParser.TryBuildPreparation(mnq, "MNQ1!");
+            var f = raw is null ? new() : Fields(raw);
+            check("real MNQ long: " + chip.Trim(), f.GetValueOrDefault("STATUS") == "OPEN" && f.GetValueOrDefault("SIDE") == "LONG" && f.GetValueOrDefault("SYMBOL") == "MNQ" &&
+                f.GetValueOrDefault("QTY") == "1" && f.GetValueOrDefault("ENTRY") == "27060.75" && f.GetValueOrDefault("STOP") == "26936" &&
+                f.GetValueOrDefault("TARGET") == "27299.75" && f.GetValueOrDefault("PNL") == "14", raw);
+        }
+
         var signedShort = new List<OcrRow>
         {
             Row("NASDAQ 100 E-mini Futures · 5 · CME", 920, 90, 620), Row("NQ1!, 5", 940, 116, 120), Row("Last: 30,609.25", 1000, 138, 140),
