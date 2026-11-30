@@ -59,6 +59,8 @@ type JournalEntry = {
 type TradeImageItem = {
   id: string;
   url: string;
+  /** Trade screenshots and trade videos share the journal's media list. */
+  kind?: "image" | "video";
   fileName: string;
   objectPath?: string;
   localKey?: string;
@@ -94,6 +96,8 @@ const ACCOUNTS_KEY = "jarvis-trading-accounts-v1";
 const SELECTED_KEY = "jarvis-trading-selected-account-v1";
 const JOURNAL_KEY = "jarvis-trading-journal-v1";
 const IMAGE_DB = "jarvis-trading-journal-images-v1";
+/** Trade videos upload as recorded; Supabase's default per-file limit is 50 MB. */
+const MAX_TRADE_VIDEO_BYTES = 50 * 1024 * 1024;
 const IMAGE_STORE = "images";
 
 const defaultAccount: TradingAccount = {
@@ -704,7 +708,7 @@ async function getCloudTradingDay(supabase: SupabaseClient, workspaceId: string,
 async function getCloudImages(supabase: SupabaseClient, workspaceId: string, tradingDayId: string) {
   const { data: rows, error } = await supabase
     .from("jarvis_attachments")
-    .select("id,object_path,file_name,created_at")
+    .select("id,object_path,file_name,mime_type,created_at")
     .eq("workspace_id", workspaceId)
     .eq("entity_type", "trading_day")
     .eq("entity_id", tradingDayId)
@@ -725,6 +729,7 @@ async function getCloudImages(supabase: SupabaseClient, workspaceId: string, tra
       objectPath,
       fileName: String(row.file_name || "trade-image.jpg"),
       url: data.signedUrl,
+      kind: String(row.mime_type ?? "").startsWith("video/") ? "video" : "image",
       source: "CLOUD",
     });
   }
@@ -1114,8 +1119,9 @@ export default function TradingAccountManager({
         return {
           id: key,
           localKey: key,
-          fileName: `trade-${selectedDay}-${index + 1}.jpg`,
+          fileName: `trade-${selectedDay}-${index + 1}.${blob.type.startsWith("video/") ? "mp4" : "jpg"}`,
           url,
+          kind: blob.type.startsWith("video/") ? ("video" as const) : ("image" as const),
           source: "LOCAL" as const,
         };
       });
@@ -1262,16 +1268,19 @@ export default function TradingAccountManager({
     imageId: string,
   ) {
     if (!cloudReady || !workspaceId || !user) return;
+    const isVideo = blob.type.startsWith("video/");
+    const extension = isVideo ? (blob.type.includes("quicktime") ? "mov" : blob.type.includes("webm") ? "webm" : "mp4") : "jpg";
+    const contentType = isVideo ? blob.type : "image/jpeg";
     const supabase = getSupabaseBrowserClient();
     const dayKey = entryKey(targetAccount, day);
     const tradingDayId = await getCloudTradingDay(supabase, workspaceId, dayKey);
     if (!tradingDayId) throw new Error("Trading day is not ready for image upload.");
 
     const safePhase = phaseKey(targetAccount).replace(/[^a-zA-Z0-9_-]/g, "_");
-    const objectPath = `${workspaceId}/trading/${targetAccount.id}/${safePhase}/${day}/trade-${imageId}.jpg`;
+    const objectPath = `${workspaceId}/trading/${targetAccount.id}/${safePhase}/${day}/trade-${imageId}.${extension}`;
     const { error: uploadError } = await supabase.storage
       .from("jarvis-attachments")
-      .upload(objectPath, blob, { contentType: "image/jpeg", upsert: false });
+      .upload(objectPath, blob, { contentType, upsert: false });
     if (uploadError) throw uploadError;
 
     const { error: attachmentError } = await supabase.from("jarvis_attachments").insert({
@@ -1282,9 +1291,9 @@ export default function TradingAccountManager({
       bucket: "jarvis-attachments",
       object_path: objectPath,
       file_name: fileName,
-      mime_type: "image/jpeg",
+      mime_type: contentType,
       size_bytes: blob.size,
-      metadata: { clientEntryKey: dayKey, clientId: targetAccount.id, tradeDate: day, imageId },
+      metadata: { clientEntryKey: dayKey, clientId: targetAccount.id, tradeDate: day, imageId, kind: isVideo ? "video" : "image" },
     });
     if (attachmentError) throw attachmentError;
   }
@@ -1298,7 +1307,13 @@ export default function TradingAccountManager({
     try {
       const prepared: Array<{ blob: Blob; localKey: string; fileName: string; imageId: string }> = [];
       for (const [index, file] of files.entries()) {
-        const compressed = await compressImage(file);
+        const isVideo = file.type.startsWith("video/");
+        // Videos are stored as recorded (no re-encoding); keep them to a reasonable size for upload.
+        if (isVideo && file.size > MAX_TRADE_VIDEO_BYTES) {
+          setCloudMessage(`${file.name} is over ${Math.round(MAX_TRADE_VIDEO_BYTES / 1_000_000)} MB. Trim the clip and add it again.`);
+          continue;
+        }
+        const compressed = isVideo ? file : await compressImage(file);
         const imageId = crypto.randomUUID();
         const localKey = imageItemKey(account, selectedDay, imageId);
         const saved = await putImage(localKey, compressed);
@@ -1307,7 +1322,7 @@ export default function TradingAccountManager({
           blob: compressed,
           localKey,
           imageId,
-          fileName: file.name?.trim() || `trade-${selectedDay}-${index + 1}.jpg`,
+          fileName: file.name?.trim() || `trade-${selectedDay}-${index + 1}.${isVideo ? "mp4" : "jpg"}`,
         });
       }
       if (!prepared.length) return;
@@ -1767,11 +1782,13 @@ export default function TradingAccountManager({
                         onClick={() => setActiveImage(item)}
                         aria-label={`Open trade image ${index + 1}`}
                       >
-                        <img src={item.url} alt={`Trade screenshot ${index + 1} for ${selectedDay}`} />
-                        <span><Maximize2 size={12} /> VIEW</span>
+                        {item.kind === "video"
+                          ? <video src={item.url} muted playsInline preload="metadata" aria-label={`Trade video ${index + 1} for ${selectedDay}`} />
+                          : <img src={item.url} alt={`Trade screenshot ${index + 1} for ${selectedDay}`} />}
+                        <span><Maximize2 size={12} /> {item.kind === "video" ? "PLAY" : "VIEW"}</span>
                       </button>
                       <div className="journal-image-tile-actions">
-                        <small>TRADE IMG {index + 1}</small>
+                        <small>{item.kind === "video" ? "TRADE VIDEO" : "TRADE IMG"} {index + 1}</small>
                         <button type="button" onClick={() => void downloadTradeImage(item)}><Download size={11} /> SAVE</button>
                         <button type="button" onClick={() => void deleteImage(item)}>REMOVE</button>
                       </div>
@@ -1782,9 +1799,9 @@ export default function TradingAccountManager({
 
               <label className="journal-image-upload">
                 <ImagePlus size={18} />
-                <span>{imageBusy ? "PROCESSING..." : imageItems.length ? "ADD MORE TRADE PICTURES" : "ADD TRADE PICTURES"}</span>
-                <small>{cloudReady ? "Multiple images save permanently to JARVIS Cloud" : "Stored locally until JARVIS Cloud is connected"}</small>
-                <input type="file" accept="image/*" multiple onChange={(event) => void onImageChange(event)} disabled={imageBusy} />
+                <span>{imageBusy ? "PROCESSING..." : imageItems.length ? "ADD MORE PICTURES OR VIDEOS" : "ADD TRADE PICTURES OR VIDEOS"}</span>
+                <small>{cloudReady ? "Pictures and videos save permanently to JARVIS Cloud" : "Stored locally until JARVIS Cloud is connected"}</small>
+                <input type="file" accept="image/*,video/*" multiple onChange={(event) => void onImageChange(event)} disabled={imageBusy} />
               </label>
             </div>
 
@@ -1835,7 +1852,9 @@ export default function TradingAccountManager({
                 </button>
               </div>
             </div>
-            <img src={activeImage.url} alt={`Expanded trade screenshot for ${selectedDay}`} />
+            {activeImage.kind === "video"
+              ? <video src={activeImage.url} controls autoPlay playsInline style={{ maxWidth: "100%", maxHeight: "80vh" }} aria-label={`Trade video for ${selectedDay}`} />
+              : <img src={activeImage.url} alt={`Expanded trade screenshot for ${selectedDay}`} />}
           </div>
         </div>,
         document.body,

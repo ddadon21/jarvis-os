@@ -759,6 +759,21 @@ export async function getPresentObserverLinkStatus() {
   return link ? safeLink(link) : null;
 }
 
+/**
+ * Owner control from any logged-in device (the phone): watch/pause the Observer that is currently
+ * connected, without the pairing browser's controller token. Only the command changes; the Observer
+ * on the PC keeps doing the watching.
+ */
+export async function setPresentObserverCommand(command: ObserverCommand) {
+  const presence = await cacheGet<{ deviceId?: string }>(LOCAL_AGENT_PRESENCE_KEY);
+  if (!presence?.deviceId) return null;
+  const link = await loadLink(presence.deviceId);
+  if (!link) return null;
+  const next: ObserverDeviceLink = { ...link, command };
+  await saveLink(next, "always");
+  return safeLink(next);
+}
+
 export async function getObserverLinkStatus(controllerToken: string) {
   const link = await resolveController(controllerToken);
   return link ? safeLink(link) : null;
