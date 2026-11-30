@@ -97,13 +97,26 @@ Saves | Source | Date Found`
   shaded teal. Source: "Zillow FSBO" or "Zillow Rentals". Sort Hot, then Warm, then Watch when vetted.
 - Copy the layout (header, dropdowns, checkboxes, frozen header) from the newest day tab.
 
-## Daily rhythm (with Dwight's PC)
-- 7:27 AM cloud run: finish today's tab (the PC already filled phones/days/views), grade, write notes,
-  sort, copy to Annie + draft (weekdays), email Dwight; then (weekdays) BUILD TOMORROW'S TAB of 20 new
-  leads with what the Zillow tools give (price, beds/baths/sqft, comps, rentals' sale value), leaving
-  Owner Phone / Days on Market / Views / Saves as TBD.
-- ~4:40 AM next day, Dwight's PC (`scripts/fsbo-nightly.ps1`, Windows Task Scheduler): Agent Reach
-  reads those listings and fills the TBD cells in the master.
+## Daily operations (Dwight, Nov 29): verified, actionable opportunities, not a quota
+Goal: every morning Annie gets leads that are VERIFIED and worth her time. **17 real leads beat 20 with
+3 bad ones: never pad the list.** Gmail delivery stays a DRAFT that Dwight approves and sends.
+Weekdays (New York time):
+1. **4:40 AM, Dwight's PC (`scripts/fsbo-nightly.ps1 -Mode enrich`):** Agent Reach fills phones, days on
+   market, views/saves and descriptions for today's tab.
+2. **5:47 AM, cloud (processing):** grade, comps, opportunity notes, sort. Mark Dead with the reason
+   (sold/pending/rented/off market, agent-listed, corporate landlord, duplicate of an earlier tab,
+   recent investor buy with no angle). For each Dead lead, add a REPLACEMENT CANDIDATE row (new,
+   non-repeating, same Zillow facts, contact TBD) at the bottom. Then build the NEXT WEEKDAY's tab
+   (20 new leads, contact TBD). No Annie copy, no draft.
+3. **6:30 AM, Dwight's PC (`-Mode qa`):** re-check that every lead is still live ("LISTING CHECK" at the
+   start of Notes), and enrich the replacement candidates.
+4. **~7:54 AM, cloud (final review):** use the LISTING CHECK results; drop anything not live or not
+   verified; grade the replacements (they must meet "vetted"); confirm contact info; sort; then copy the
+   final tab to Annie's Google Sheet, create the Gmail DRAFT, email Dwight the counts, write a delivery
+   row in Lead Agent Notes.
+5. **8:30 AM, Dwight:** reviews and sends the draft. JARVIS's Annie scene marks it SENT only when Gmail
+   shows it sent; outcomes are tracked from Annie's call columns.
+Weekends: no cloud runs (Friday's 5:47 run builds Monday's tab).
 
 ## Each night, in order
 1. Read this file and the "Lead Agent Notes" tab; follow the approved lessons.

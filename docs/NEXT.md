@@ -23,6 +23,9 @@
    Trading Observer writes trades into the journal automatically.
 3. Company roles: Dwight = CEO/founder; who reports to whom; what reaches him directly.
 4. Two new trading agents: Strategy/indicator builder, Execution (live orders behind staged gates).
+   Dwight will bring direction from ChatGPT for the new agents. The Strategy agent should study trade
+   videos + screenshots in the journal (jarvis_attachments, kind=video/image) against entries, stops and
+   results; today nothing analyzes video yet.
 5. Grok as a tool.
 (Paste box: not wanted; use /finance-update. Clean-up: leave as is.)
 
