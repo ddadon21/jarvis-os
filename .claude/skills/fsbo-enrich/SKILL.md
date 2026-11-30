@@ -11,7 +11,7 @@ or Annie checks the number.
 
 1. **Which leads.** If Dwight gave addresses, use those. Otherwise open the master Claude Sheet
    "Gwinnett Seller Leads" (https://claude.ai/artifact/MhrA1b7tcEP25nWeHbAuA7) with the Claude Docs tool,
-   take its newest "<Mon D> Leads" tab, and pick every row (FSBO and rentals) whose Owner Phone, Days on
+   take today's tab: the newest "<Mon D> Leads" tab dated today or earlier (a future-dated tab is tomorrow's, built ahead; skip it), and pick every row (FSBO and rentals) whose Owner Phone, Days on
    Market, Views or Saves is blank, TBD or "not confirmed". Limit to the number asked for (default 25).
    Unattended run (scheduled) and no Claude Docs tool → stop and log that; never guess addresses.
 2. **Read each listing.** Web search often misses the exact listing; the route that works is
@@ -31,7 +31,7 @@ or Annie checks the number.
    phone numbers to git.**
 5. **Put the facts in the master lead sheet** (where the 7:27 AM run looks): if a Claude Docs tool can
    open the Claude Sheet "Gwinnett Seller Leads" (https://claude.ai/artifact/MhrA1b7tcEP25nWeHbAuA7),
-   find each lead's row in the newest "<Mon D> Leads" tab and fill only blank / TBD / "not confirmed"
+   find each lead's row in that same tab and fill only blank / TBD / "not confirmed"
    cells: Days on Market (E), Owner Phone (F), Views (T), Saves (U); add the listing facts and flags to
    Notes (I), keeping the note ending "Possible angle: …". Credit "Zillow listing (Agent Reach, <date>)".
    DNC Checked (G) stays FALSE. Never touch Annie's Google Sheet (the morning run copies the tab there).

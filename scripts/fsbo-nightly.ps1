@@ -16,10 +16,14 @@ $sheetTool = $env:JARVIS_SHEET_TOOL
 if (-not $sheetTool) { $sheetTool = "SET_ME" }
 # Read and update only: the PC may fill cells, never create or delete sheets or docs.
 $sheetRead = "$($sheetTool)__read"; $sheetUpdate = "$($sheetTool)__update"; $sheetGuide = "$($sheetTool)__guide"
+# "Today's tab" = the newest "<Mon D> Leads" tab dated today or earlier (New York time). The 5:47 cloud run
+# also builds the NEXT weekday's tab, which is future-dated and must be skipped until its day.
+$today = (Get-Date).ToString("MMM d", [Globalization.CultureInfo]::InvariantCulture)
+$tab = "today's tab (the newest '<Mon D> Leads' tab dated $today or earlier; skip any tab dated after $today)"
 $task = if ($Mode -eq "qa") {
-  "/fsbo-enrich QA pass on the newest tab: (1) re-read EVERY lead's Zillow listing and record whether it is still active (for sale / for rent), now agent-listed, pending, sold, rented or removed; write the result at the start of Notes as 'LISTING CHECK <date time>: <status>' and never delete rows. (2) Fill phones/days/views/saves/descriptions for rows marked 'REPLACEMENT CANDIDATE'. Fill the master sheet directly. Report the table at the end."
+  "/fsbo-enrich QA pass on $($tab): (1) re-read EVERY lead's Zillow listing and record whether it is still active (for sale / for rent), now agent-listed, pending, sold, rented or removed; write the result at the start of Notes as 'LISTING CHECK <date time>: <status>' and never delete rows. (2) Fill phones/days/views/saves/descriptions for rows marked 'REPLACEMENT CANDIDATE'. Fill the master sheet directly. Report the table at the end."
 } else {
-  "/fsbo-enrich newest tab: every lead whose Owner Phone, Days on Market, Views or Saves is TBD, blank or 'not confirmed' (max 25). Fill the master sheet directly. Report the table at the end."
+  "/fsbo-enrich $($tab): every lead whose Owner Phone, Days on Market, Views or Saves is TBD, blank or 'not confirmed' (max 25). Fill the master sheet directly. Report the table at the end."
 }
 claude -p $task `
   --permission-mode acceptEdits `
