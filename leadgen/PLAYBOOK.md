@@ -24,7 +24,7 @@ Read this whole file, then the "Lead Agent Notes" tab, before doing anything.
   Proposed lessons are only suggestions until Dwight marks them approved.
 - **Where the nightly run happens:** a scheduled task that wakes Dwight's Claude Code
   session (the one that holds the Claude Docs, Google Sheets, Gmail and Zillow connectors),
-  5:47 AM New York time (draft ready by about 6:30). A fresh scheduled session has no Claude Docs connector, so it can't
+  7:27 AM New York time (Annie draft ready before 8:25). A fresh scheduled session has no Claude Docs connector, so it can't
   reach the master.
 
 ## Daily deliverable
@@ -98,7 +98,7 @@ Saves | Source | Date Found`
 - Copy the layout (header, dropdowns, checkboxes, frozen header) from the newest day tab.
 
 ## Daily rhythm (with Dwight's PC)
-- 5:47 AM cloud run: finish today's tab (the PC already filled phones/days/views), grade, write notes,
+- 7:27 AM cloud run: finish today's tab (the PC already filled phones/days/views), grade, write notes,
   sort, copy to Annie + draft (weekdays), email Dwight; then (weekdays) BUILD TOMORROW'S TAB of 20 new
   leads with what the Zillow tools give (price, beds/baths/sqft, comps, rentals' sale value), leaving
   Owner Phone / Days on Market / Views / Saves as TBD.

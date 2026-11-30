@@ -29,7 +29,7 @@ or Annie checks the number.
 4. **Save locally only:** write `leadgen/enrich/YYYY-MM-DD.json` (New York date) as
    `{ "readAt": ..., "leads": [...] }`. This folder is git-ignored: **never commit or push seller
    phone numbers to git.**
-5. **Put the facts in the master lead sheet** (where the 5:47 AM run looks): if a Claude Docs tool can
+5. **Put the facts in the master lead sheet** (where the 7:27 AM run looks): if a Claude Docs tool can
    open the Claude Sheet "Gwinnett Seller Leads" (https://claude.ai/artifact/MhrA1b7tcEP25nWeHbAuA7),
    find each lead's row in the newest "<Mon D> Leads" tab and fill only blank / TBD / "not confirmed"
    cells: Days on Market (E), Owner Phone (F), Views (T), Saves (U); add the listing facts and flags to
