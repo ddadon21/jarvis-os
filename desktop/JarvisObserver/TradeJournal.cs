@@ -102,6 +102,11 @@ internal sealed class JournalTrade
 internal sealed class TradeLifecycle
 {
     public const int ConfirmReads = 2;
+    /// <summary>An opposite-side position must be read this many times in a row before it replaces a confirmed one.</summary>
+    public const int ReversalConfirmReads = 6;
+
+    /// <summary>Reads since the last one that agreed with the held position (0 = the latest read agrees).</summary>
+    public int UncertainReads { get; private set; }
 
     private string _confirmedStatus = "FLAT";
     private string? _candidateKey;
@@ -139,6 +144,20 @@ internal sealed class TradeLifecycle
             DetectManagement(read, events);
         }
 
+        // A confirmed position is held until a confirmed exit. While it is open, "preparing" or
+        // "pending" reads are the exit orders misread (or a reading glitch), never a reason to close it.
+        // Only FLAT (the reader already needs several clean scans) or a sustained opposite position ends it.
+        if (OpenTrade is not null)
+        {
+            if (read.Status is "PREPARING" or "PENDING")
+            {
+                UncertainReads++;
+                return events;
+            }
+            UncertainReads = read.Status == "OPEN" && SamePosition(OpenTrade, read) ? 0 : UncertainReads + 1;
+        }
+        else UncertainReads = 0;
+
         var key = Key(read);
         if (key == _candidateKey) _candidateCount++;
         else
@@ -148,7 +167,8 @@ internal sealed class TradeLifecycle
             _candidateFirstAt = read.At;
         }
         var currentKey = _lastConfirmed is null ? "FLAT" : Key(_lastConfirmed);
-        if (_candidateCount < ConfirmReads || key == currentKey)
+        var needed = OpenTrade is not null && read.Status == "OPEN" && !SamePosition(OpenTrade, read) ? ReversalConfirmReads : ConfirmReads;
+        if (_candidateCount < needed || key == currentKey)
         {
             if (key == currentKey) _lastConfirmed = read;
             return events;
@@ -159,6 +179,29 @@ internal sealed class TradeLifecycle
         _lastConfirmed = read;
         _confirmedStatus = read.Status;
         return events;
+    }
+
+    /// <summary>
+    /// What to show while a position is held: the confirmed trade (entry, side, size, stop, target),
+    /// with price/P&L from the latest read only when that read agrees with the position.
+    /// </summary>
+    public ExecutionRead? Display(ExecutionRead? read, DateTime now)
+    {
+        if (OpenTrade is not { } t) return read;
+        var agrees = read is { Status: "OPEN" } && SamePosition(t, read);
+        return new ExecutionRead("OPEN", t.Symbol, t.Side, t.Quantity > 0 ? t.Quantity : null, null, t.EntryPrice,
+            agrees ? read!.Current ?? t.LastCurrent : t.LastCurrent, t.StopPrice, t.TargetPrice,
+            agrees ? read!.Pnl ?? t.LastPnl : t.LastPnl, agrees ? read!.At : (read?.At ?? now));
+    }
+
+    /// <summary>The held position as a canonical line for JARVIS, so a misread never reaches the cockpit.</summary>
+    public string? HeldCanonical(DateTime now)
+    {
+        if (Display(null, now) is not { } d) return null;
+        string F(double? v) => v?.ToString("0.####", CultureInfo.InvariantCulture) ?? "";
+        return string.Join("|", "JARVIS_OCR_EXECUTION", "STATUS=OPEN", $"SYMBOL={d.Symbol}", $"SIDE={d.Side}", $"QTY={F(d.Quantity)}", "TYPE=",
+            $"ENTRY={F(d.Entry)}", $"CURRENT={F(d.Current)}", $"STOP={F(d.Stop)}", $"TARGET={F(d.Target)}", $"PNL={F(d.Pnl)}",
+            $"HELD={(UncertainReads > 0 ? "UNCERTAIN" : "CONFIRMED")}");
     }
 
     private static bool SamePosition(JournalTrade trade, ExecutionRead read) =>

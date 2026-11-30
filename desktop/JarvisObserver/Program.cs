@@ -26,7 +26,7 @@ internal static class Program
 
 internal static class ObserverInfo
 {
-    public const string Version = "1.1.20";
+    public const string Version = "1.1.21";
 }
 
 internal sealed class ObserverContext : ApplicationContext
@@ -284,11 +284,24 @@ internal sealed class ObserverContext : ApplicationContext
             if (string.IsNullOrWhiteSpace(ocr)) return;
             var readAt = DateTime.UtcNow;
 
-            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ocr)));
+            // Journal first, so a held position can replace a misread before it is published.
+            ObserveExecution(ocr, readAt, readMs, titleSymbol);
+            var published = ocr;
+            string? held;
+            lock (_journalGate) held = _lifecycle.HeldCanonical(readAt);
+            if (held is not null)
+            {
+                var lines = ocr.Split('\n', 2);
+                published = lines[0].StartsWith("JARVIS_OCR_EXECUTION|", StringComparison.Ordinal)
+                    ? held + (lines.Length > 1 ? "\n" + lines[1] : "")
+                    : held + "\n" + ocr;
+            }
+
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(published)));
             var changed = false;
             lock (_semanticGate)
             {
-                _latestOcrText = ocr;
+                _latestOcrText = published;
                 _latestOcrAt = readAt;
                 if (!string.Equals(hash, _lastOcrHash, StringComparison.Ordinal))
                 {
@@ -297,14 +310,14 @@ internal sealed class ObserverContext : ApplicationContext
                 }
 
                 if (
-                    ocr.Contains("JARVIS_OCR_EXECUTION|STATUS=PENDING", StringComparison.OrdinalIgnoreCase) ||
-                    ocr.Contains("JARVIS_OCR_EXECUTION|STATUS=OPEN", StringComparison.OrdinalIgnoreCase) ||
-                    ocr.Contains("JARVIS_OCR_EXECUTION|STATUS=PREPARING", StringComparison.OrdinalIgnoreCase))
+                    published.Contains("JARVIS_OCR_EXECUTION|STATUS=PENDING", StringComparison.OrdinalIgnoreCase) ||
+                    published.Contains("JARVIS_OCR_EXECUTION|STATUS=OPEN", StringComparison.OrdinalIgnoreCase) ||
+                    published.Contains("JARVIS_OCR_EXECUTION|STATUS=PREPARING", StringComparison.OrdinalIgnoreCase))
                 {
-                    _richExecutionSemanticText = ocr;
+                    _richExecutionSemanticText = published;
                     _richExecutionSemanticAt = readAt;
                 }
-                else if (ocr.Contains("JARVIS_OCR_EXECUTION|STATUS=FLAT", StringComparison.OrdinalIgnoreCase))
+                else if (published.Contains("JARVIS_OCR_EXECUTION|STATUS=FLAT", StringComparison.OrdinalIgnoreCase))
                 {
                     // Clean OCR scans with no chart order are stronger than a stale accessibility
                     // snapshot. Drop the old pending hold so cancel returns Jarvis to WAITING.
@@ -313,7 +326,6 @@ internal sealed class ObserverContext : ApplicationContext
                 }
             }
 
-            ObserveExecution(ocr, readAt, readMs, titleSymbol);
             SaveOcrSnapshot(ocr, readAt, titleSymbol, frame.Width, frame.Height);
 
             if (changed)
@@ -346,7 +358,7 @@ internal sealed class ObserverContext : ApplicationContext
             {
                 transition = _phase.Tick(_lifecycle.ConfirmedStatus, at);
                 if (transition is not null) RecordPhase(transition);
-                _hud?.Render(_phase.Phase, _phase.LastRead, at);
+                _hud?.Render(_phase.Phase, _lifecycle.Display(_phase.LastRead, at), at, _lifecycle.UncertainReads);
                 return;
             }
             events = _lifecycle.Observe(read);
@@ -357,7 +369,7 @@ internal sealed class ObserverContext : ApplicationContext
             }
             transition = _phase.Update(read, _lifecycle.ConfirmedStatus, at);
             if (transition is not null) RecordPhase(transition);
-            _hud?.Render(_phase.Phase, read, at);
+            _hud?.Render(_phase.Phase, _lifecycle.Display(read, at), at, _lifecycle.UncertainReads);
             foreach (var item in events)
             {
                 if (item.Type == "ORDER_CANCELLED")

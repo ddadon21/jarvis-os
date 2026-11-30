@@ -150,12 +150,12 @@ internal sealed class ObserverHud : Form
     }
 
     /// <summary>Safe to call from any thread.</summary>
-    public void Render(string phase, ExecutionRead? read, DateTime now)
+    public void Render(string phase, ExecutionRead? read, DateTime now, int uncertainReads = 0)
     {
         if (IsDisposed) return;
         if (InvokeRequired)
         {
-            try { BeginInvoke(() => Render(phase, read, now)); } catch (InvalidOperationException) { }
+            try { BeginInvoke(() => Render(phase, read, now, uncertainReads)); } catch (InvalidOperationException) { }
             return;
         }
         _phase.Text = ObserverPhases.Label(phase);
@@ -175,7 +175,9 @@ internal sealed class ObserverHud : Form
             $"STOP   {V(read?.Stop),-9} TGT   {V(read?.Target)}";
         var filled = read is null ? 0 : new object?[] { read.Symbol, read.Side, read.Quantity, read.OrderType ?? (read.Status == "OPEN" ? "" : null), read.Entry, read.Current, read.Stop, read.Target }.Count(v => v is not null);
         var age = read is null ? "no read yet" : $"{Math.Max(0, (now - read.At).TotalSeconds):0.0}s ago";
-        _footer.Text = active ? $"{filled}/8 fields · read {age} · Ctrl+Alt+J hide" : $"read {age} · Ctrl+Alt+J hide · Ctrl+Alt+K Jarvis";
+        _footer.Text = !active ? $"read {age} · Ctrl+Alt+J hide · Ctrl+Alt+K Jarvis"
+            : uncertainReads > 0 ? $"holding confirmed position · last good read {age} · {uncertainReads} unclear"
+            : $"{filled}/8 fields · read {age} · Ctrl+Alt+J hide";
     }
 
     [DllImport("user32.dll", SetLastError = true)]

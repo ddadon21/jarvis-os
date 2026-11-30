@@ -82,7 +82,27 @@ foreach (var (line, s) in new[] {
     ("STATUS=OPEN|SYMBOL=MNQ|SIDE=LONG|QTY=1|ENTRY=100|CURRENT=101", 0.0), ("STATUS=OPEN|SYMBOL=MNQ|SIDE=LONG|QTY=1|ENTRY=100|CURRENT=101", 1),
     ("STATUS=OPEN|SYMBOL=MNQ|SIDE=SHORT|QTY=1|ENTRY=99|CURRENT=99", 2), ("STATUS=OPEN|SYMBOL=MNQ|SIDE=SHORT|QTY=1|ENTRY=99|CURRENT=98", 3) })
     revEvents.AddRange(rev.Observe(R(line, s)));
-Check("reversal closes then opens", revEvents.Select(e => e.Type).SequenceEqual(new[] { "ENTRY", "EXIT", "ENTRY" }), string.Join(",", revEvents.Select(e => e.Type)));
+Check("two opposite reads do not reverse a confirmed position", revEvents.Select(e => e.Type).SequenceEqual(new[] { "ENTRY" }), string.Join(",", revEvents.Select(e => e.Type)));
+for (var k = 4; k < 4 + TradeLifecycle.ReversalConfirmReads; k++) revEvents.AddRange(rev.Observe(R("STATUS=OPEN|SYMBOL=MNQ|SIDE=SHORT|QTY=1|ENTRY=99|CURRENT=98", k)));
+Check("sustained reversal closes then opens", revEvents.Select(e => e.Type).SequenceEqual(new[] { "ENTRY", "EXIT", "ENTRY" }), string.Join(",", revEvents.Select(e => e.Type)));
+
+// ---- Held position (real Nov 30 MNQ long): exit orders misread as a new SHORT never close it ----
+var hold = new TradeLifecycle { DevicePrefix = "test" };
+var holdEvents = new List<JournalEvent>();
+void H(string line, double s) => holdEvents.AddRange(hold.Observe(R(line, s)));
+var longRead = "STATUS=OPEN|SYMBOL=MNQ|SIDE=LONG|QTY=1|ENTRY=27060.75|CURRENT={0}|STOP=26936|TARGET=27299.75|PNL={1}";
+H(string.Format(longRead, 27067.75, 14), 0); H(string.Format(longRead, 27067.75, 14), 1);
+for (var k = 2; k < 12; k++) H("STATUS=PREPARING|SYMBOL=NQ|SIDE=SHORT|TYPE=LIMIT|ENTRY=27299.75|STOP=27036.5", k);
+H("STATUS=PENDING|SYMBOL=MNQ|SIDE=SHORT|QTY=1|TYPE=LIMIT|ENTRY=27299.75", 12); H("STATUS=PENDING|SYMBOL=MNQ|SIDE=SHORT|QTY=1|TYPE=LIMIT|ENTRY=27299.75", 13);
+Check("misreads never close a held position", holdEvents.Select(e => e.Type).SequenceEqual(new[] { "ENTRY" }) && hold.ConfirmedStatus == "OPEN", string.Join(",", holdEvents.Select(e => e.Type)));
+Check("misreads are flagged uncertain", hold.UncertainReads == 12, hold.UncertainReads.ToString());
+var shown = hold.Display(R("STATUS=PREPARING|SYMBOL=NQ|SIDE=SHORT|ENTRY=27299.75", 14), T(14));
+Check("display keeps the confirmed long", shown is { Status: "OPEN", Side: "LONG", Entry: 27060.75, Stop: 26936, Target: 27299.75, Quantity: 1, Pnl: 14 }, shown?.ToString());
+Check("held canonical says uncertain", hold.HeldCanonical(T(14))?.Contains("SIDE=LONG") == true && hold.HeldCanonical(T(14))!.Contains("HELD=UNCERTAIN"), hold.HeldCanonical(T(14)));
+H(string.Format(longRead, 27080.75, 40), 15);
+Check("good read clears uncertainty and updates P&L", hold.UncertainReads == 0 && hold.Display(null, T(15))?.Pnl == 40);
+H("STATUS=FLAT", 20); H("STATUS=FLAT", 21);
+Check("only a confirmed flat closes it, once", holdEvents.Select(e => e.Type).SequenceEqual(new[] { "ENTRY", "EXIT" }) && hold.HeldCanonical(T(22)) is null, string.Join(",", holdEvents.Select(e => e.Type)));
 
 // ---- Outbox ----
 var tmp = Path.Combine(Path.GetTempPath(), "jarvis-core-tests-" + Guid.NewGuid().ToString("N"));
