@@ -30,8 +30,8 @@ internal sealed record PhaseTransition(string From, string To, DateTime At, Date
 ///   so one bad read can never show a fake trade.
 /// - ORDER_FILLED is always shown for <see cref="FilledHold"/> after a confirmed
 ///   fill, then TRADE_IN_PROGRESS.
-/// - A FLAT read (already several clean scans) returns to WAITING immediately
-///   unless the journal still holds a confirmed position.
+/// - The display holds a confirmed position or working order until its journal
+///   transition is confirmed. Missing chart markers only affect observation health.
 /// Pure logic: no IO, no clock.
 /// </summary>
 internal sealed class PhaseTracker
@@ -41,6 +41,12 @@ internal sealed class PhaseTracker
     public string Phase { get; private set; } = ObserverPhases.Waiting;
     public DateTime PhaseSince { get; private set; } = DateTime.MinValue;
     public ExecutionRead? LastRead { get; private set; }
+
+    public void RestoreOpen(DateTime openedAt)
+    {
+        Phase = ObserverPhases.TradeInProgress;
+        PhaseSince = openedAt;
+    }
 
     /// <summary>Applies one read. Returns the transition when the phase changed.</summary>
     public PhaseTransition? Update(ExecutionRead read, string confirmedStatus, DateTime now)
@@ -57,7 +63,7 @@ internal sealed class PhaseTracker
             {
                 "PENDING" => ObserverPhases.PendingOrder,
                 "PREPARING" => ObserverPhases.PreparingOrder,
-                "FLAT" => ObserverPhases.Waiting,
+                "FLAT" => confirmedStatus == "PENDING" ? ObserverPhases.PendingOrder : ObserverPhases.Waiting,
                 // An unconfirmed OPEN read keeps the current phase until the journal confirms the fill.
                 _ => Phase,
             };

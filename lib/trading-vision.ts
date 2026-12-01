@@ -75,6 +75,7 @@ export function usableVision(result: VisionResult | null, capturedAt: string, pr
 }
 
 export function enrichLocalFromVision(local: FrameRead, result: VisionResult | null, capturedAt: string): FrameRead {
+  if (local.positionStatus === "OPEN") return local;
   if (!result?.frame || result.failed || result.frame.confidence < .55) return local;
   const visual = result.frame;
   const age = Date.parse(capturedAt) - Date.parse(result.capturedAt);

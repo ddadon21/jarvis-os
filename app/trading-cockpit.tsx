@@ -10,6 +10,7 @@ import SceneDeck from "./scene-deck";
 import ArrowBacktestPanel from "./arrow-backtest-panel";
 import { observerPhase, phaseLabel, type ObserverPhase } from "../lib/trading-phase";
 import { everyVisible } from "./visible-interval";
+import { contractQuantity, MARKET_OBSERVATION_FRESH_MS, type ExecutionTarget, type ObservationSource, type positionFinancials } from "../lib/trading-session";
 
 type ObserverState = {
   status: "FLAT" | "PENDING" | "OPEN" | "UNKNOWN";
@@ -22,6 +23,12 @@ type ObserverState = {
   stopPrice: number | null;
   targetPrice: number | null;
   openPnl: number | null;
+  currentPriceAt?: string | null;
+  currentPriceSource?: ObservationSource;
+  openPnlAt?: string | null;
+  openPnlSource?: ObservationSource;
+  targets?: ExecutionTarget[] | null;
+  positionHeld?: boolean;
   confidence: number;
   observedAt: string | null;
   evidence: string[];
@@ -87,6 +94,7 @@ type TradingState = {
     plannedRisk: number | null;
     plannedReward?: number | null;
     plannedRiskSource?: "CHART" | "ESTIMATED" | null;
+    financials?: ReturnType<typeof positionFinancials>;
     activeAlert: {
       id: string;
       rule: "TRADE_COUNT" | "RISK_LIMIT";
@@ -179,6 +187,17 @@ function age(iso: string | null | undefined) {
   if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}M AGO`;
   if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}H AGO`;
   return `${Math.floor(ms / 86_400_000)}D AGO`;
+}
+
+function observedAge(at: string | null | undefined) {
+  const elapsed = Date.now() - Date.parse(at ?? "");
+  if (!Number.isFinite(elapsed) || elapsed < 0) return "TIME UNKNOWN";
+  return elapsed >= MARKET_OBSERVATION_FRESH_MS ? `STALE ${age(at).replace(/ AGO$/, "")}` : null;
+}
+
+function observedValue(formatted: string, at: string | null | undefined) {
+  const freshness = formatted === "—" ? null : observedAge(at);
+  return freshness ? `${formatted} · ${freshness}` : formatted;
 }
 
 /** This week's closed-trade P&L by weekday (New York time), Monday to Friday. */
@@ -321,7 +340,11 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
         if (!response.ok) throw new Error("state unavailable");
         const next = (await response.json()) as ApiResponse;
         if (!cancelled) {
-          setData(next);
+          setData((current) => {
+            const priorAt = Date.parse(current?.state?.account.lastObservedAt ?? "");
+            const nextAt = Date.parse(next.state?.account.lastObservedAt ?? "");
+            return Number.isFinite(priorAt) && (!Number.isFinite(nextAt) || nextAt < priorAt) ? current : next;
+          });
           setError(false);
         }
       } catch {
@@ -369,8 +392,21 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
             : null;
   const displayStatus = phaseLabel(phase);
   const diagnostics = data?.observerDiagnostics ?? null;
-  const showExecutionDetails = liveStateFresh && observationFresh && executionActive;
+  const showExecutionDetails = executionActive && (status === "OPEN" || (liveStateFresh && observationFresh));
   const guardrails = state?.guardrails;
+  const financials = guardrails?.financials;
+  const marketAge = Date.now() - Date.parse(observer?.currentPriceAt ?? "");
+  const reportedAge = Date.now() - Date.parse(observer?.openPnlAt ?? "");
+  const reportedFresher = reportedAge >= 0 && reportedAge < MARKET_OBSERVATION_FRESH_MS && marketAge > reportedAge;
+  const pnlIsEstimate = financials?.unrealizedGross != null && !reportedFresher;
+  const displayedPnl = pnlIsEstimate ? financials?.unrealizedGross : observer?.openPnl ?? null;
+  const pnlAt = pnlIsEstimate ? observer?.currentPriceAt : observer?.openPnlAt;
+  const marketText = observedValue(number(observer?.currentPrice), observer?.currentPriceAt);
+  const pnlText = observedValue(money(displayedPnl), pnlAt);
+  const targetsText = observer?.targets?.length
+    ? observer.targets.map((target) => `${target.quantity} × ${number(target.price)}`).join(" / ")
+    : number(observer?.targetPrice);
+  const initialRr = financials?.initialRewardToRisk ?? null;
   const activeAlert = liveStateFresh ? guardrails?.activeAlert ?? null : null;
 
   useEffect(() => {
@@ -476,9 +512,13 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
       : nextPayout ? `payout #${nextPayout} next` : "";
     const show = showExecutionDetails;
     const tone = (value: number | null | undefined) => (value ?? 0) > 0 ? fl.pos : (value ?? 0) < 0 ? fl.neg : "";
-    const rr = show && guardrails?.plannedRisk && guardrails.plannedReward != null
-      ? `1:${(Math.abs(guardrails.plannedReward) / Math.abs(guardrails.plannedRisk)).toFixed(1)}`
+    const rr = show && initialRr != null
+      ? `1:${initialRr.toFixed(2)}`
       : "—";
+    const hudValue = (formatted: string, at: string | null | undefined) => {
+      const freshness = formatted === "—" ? null : observedAge(at);
+      return <>{formatted}{freshness && <small className={fl.hudAge}>{freshness}</small>}</>;
+    };
     const portal = (node: ReactNode) => (typeof document !== "undefined" ? createPortal(<div className={fl.palette}>{node}</div>, document.body) : null);
 
     const observerPill = (
@@ -501,20 +541,20 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
       <div className={`${fl.hud} ${show && status === "OPEN" ? fl.hudLive : ""}`} aria-live="polite">
         <div className={fl.hudHead}>
           <span className={online ? fl.hudSignal : fl.hudSignalOff} aria-hidden="true" />
-          <strong>{linkIssue ? linkIssue.replace("OBSERVER ", "") : displayStatus}</strong>
-          <em>{online ? age(observer?.observedAt ?? link?.lastFrameAt) : "offline"}</em>
+          <strong>{status === "OPEN" ? displayStatus : linkIssue ? linkIssue.replace("OBSERVER ", "") : displayStatus}</strong>
+          <em>{linkIssue ?? (observer?.positionHeld ? "READING UNCLEAR" : age(observer?.observedAt ?? link?.lastFrameAt))}</em>
         </div>
         <dl className={fl.hudGrid}>
           <div><dt>SYM</dt><dd>{show ? (safeTradingSymbol(observer?.symbol) ?? safeTradingSymbol(current?.symbol) ?? "—") : "—"}</dd></div>
           <div><dt>DIR</dt><dd>{show ? (observer?.side ?? current?.side ?? "—") : "—"}</dd></div>
-          <div><dt>QTY</dt><dd>{show ? (observer?.quantity ?? current?.quantity ?? "—") : "—"}</dd></div>
-          <div><dt>P&amp;L</dt><dd className={tone(observer?.openPnl)}>{show && status === "OPEN" ? signed(observer?.openPnl) : "—"}</dd></div>
+          <div><dt>QTY</dt><dd>{show ? (contractQuantity(observer?.quantity) ?? "—") : "—"}</dd></div>
+          <div><dt>{pnlIsEstimate ? "P&L EST." : "P&L OBS."}</dt><dd className={tone(displayedPnl)} title={pnlIsEstimate ? observer?.currentPriceSource : observer?.openPnlSource}>{show && status === "OPEN" ? hudValue(money(displayedPnl), pnlAt) : "—"}</dd></div>
           <div><dt>ENTRY</dt><dd>{show ? number(observer?.entryPrice ?? current?.entryPrice) : "—"}</dd></div>
-          <div><dt>NOW</dt><dd>{show ? number(observer?.currentPrice) : "—"}</dd></div>
-          <div><dt>STOP</dt><dd>{show ? number(observer?.stopPrice ?? current?.stopPrice) : "—"}</dd></div>
-          <div><dt>TGT</dt><dd>{show ? number(observer?.targetPrice ?? current?.targetPrice) : "—"}</dd></div>
-          <div><dt>RISK</dt><dd>{show && guardrails?.plannedRisk != null ? money(-Math.abs(guardrails.plannedRisk)) : "—"}</dd></div>
-          <div><dt>RWD</dt><dd>{show && guardrails?.plannedReward != null ? money(Math.abs(guardrails.plannedReward)) : "—"}</dd></div>
+          <div><dt>NOW</dt><dd title={observer?.currentPriceSource}>{show ? hudValue(number(observer?.currentPrice), observer?.currentPriceAt) : "—"}</dd></div>
+          <div><dt>STOP</dt><dd>{show ? number(observer?.stopPrice) : "—"}</dd></div>
+          <div><dt>TGT</dt><dd>{show ? targetsText : "—"}</dd></div>
+          <div><dt>INIT. RISK</dt><dd>{show && financials?.initialRisk != null ? money(-financials.initialRisk) : "—"}</dd></div>
+          <div><dt>RWD</dt><dd>{show ? money(financials?.combinedTargetReward) : "—"}</dd></div>
           <div><dt>R:R</dt><dd>{rr}</dd></div>
           <div><dt>TYPE</dt><dd>{show ? (observer?.orderType ?? (status === "OPEN" ? "FILLED" : "—")) : "—"}</dd></div>
         </dl>
@@ -747,7 +787,7 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
             </div>
             <div>
               <small>QTY</small>
-              <strong>{showExecutionDetails ? (observer?.quantity ?? current?.quantity ?? "—") : "—"}</strong>
+              <strong>{showExecutionDetails ? (contractQuantity(observer?.quantity) ?? "—") : "—"}</strong>
             </div>
             <div>
               <small>ORDER</small>
@@ -757,29 +797,33 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
 
           <div className="trading-prices">
             <Metric label="ENTRY" value={showExecutionDetails ? number(observer?.entryPrice ?? current?.entryPrice) : "—"} />
-            <Metric label="CURRENT" value={showExecutionDetails ? number(observer?.currentPrice) : "—"} />
-            <Metric label="STOP" value={showExecutionDetails ? number(observer?.stopPrice ?? current?.stopPrice) : "—"} />
-            <Metric label="TARGET" value={showExecutionDetails ? number(observer?.targetPrice ?? current?.targetPrice) : "—"} />
+            <Metric label="CURRENT" value={showExecutionDetails ? marketText : "—"} />
+            <Metric label="STOP" value={showExecutionDetails ? number(observer?.stopPrice) : "—"} />
+            <Metric label="TARGET" value={showExecutionDetails ? targetsText : "—"} />
             <Metric
-              label="OPEN P&L"
-              value={showExecutionDetails && status === "OPEN" ? money(observer?.openPnl) : showExecutionDetails ? "NOT OPEN" : "—"}
+              label={pnlIsEstimate ? "OPEN P&L (GROSS EST.)" : "OPEN P&L (OBS.)"}
+              value={showExecutionDetails && status === "OPEN" ? pnlText : "—"}
               strong
             />
             <Metric label="READ CONF." value={showExecutionDetails ? `${confidence}%` : "—"} />
             <Metric
-              label={guardrails?.plannedRiskSource === "ESTIMATED" ? "RISK $ (EST.)" : "RISK $"}
-              value={showExecutionDetails && guardrails?.plannedRisk != null ? money(-Math.abs(guardrails.plannedRisk)) : "—"}
+              label="INITIAL RISK (EST.)"
+              value={showExecutionDetails && financials?.initialRisk != null ? money(-financials.initialRisk) : "—"}
             />
             <Metric
               label="REWARD $"
-              value={showExecutionDetails && guardrails?.plannedReward != null ? money(Math.abs(guardrails.plannedReward)) : "—"}
+              value={showExecutionDetails ? money(financials?.combinedTargetReward) : "—"}
             />
             <Metric
               label="R : R"
-              value={showExecutionDetails && guardrails?.plannedRisk && guardrails.plannedReward != null
-                ? `1 : ${(Math.abs(guardrails.plannedReward) / Math.abs(guardrails.plannedRisk)).toFixed(2)}`
+              value={showExecutionDetails && initialRr != null
+                ? `1 : ${initialRr.toFixed(2)}`
                 : "—"}
             />
+            {showExecutionDetails && status === "OPEN" ? <>
+              <Metric label="GROSS AT STOP (EST.)" value={money(financials?.stopOutcome)} />
+              <Metric label="MARKET TO STOP (EST.)" value={observedValue(money(financials?.marketToStopDownside), observer?.currentPriceAt)} />
+            </> : null}
           </div>
         </article>
 

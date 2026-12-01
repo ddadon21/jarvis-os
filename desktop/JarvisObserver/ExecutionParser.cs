@@ -16,6 +16,37 @@ internal sealed record OcrRow(string Text, double X, double Y, double Width, dou
 /// </summary>
 internal static class InstrumentCatalog
 {
+    public static bool ExplicitlyEmptyPositions(IEnumerable<string> text)
+    {
+        var fields = text.SelectMany(line => line.Split('|')).Select(field => field.Trim()).ToArray();
+        return fields.Any(field => Regex.IsMatch(field, @"^(?:no (?:open )?positions[.!]?|positions\s*\(\s*0\s*\))$", RegexOptions.IgnoreCase))
+            && !fields.Any(field => Regex.IsMatch(field,
+                @"^(?:close position\b|positions\s*\(\s*[1-9]\d*\s*\)|disconnected$|connection lost$|connect broker$)",
+                RegexOptions.IgnoreCase));
+    }
+
+    public static double? Quantity(double? value) =>
+        value is double size && size >= 1 && size <= 1000 && Math.Truncate(size) == size ? size : null;
+
+    public static double? Price(string? symbol, double? value, double? averageQuantity = null)
+    {
+        var tick = symbol switch
+        {
+            "MNQ" or "NQ" or "MES" or "ES" => 0.25,
+            "MYM" or "YM" => 1,
+            "M2K" or "RTY" or "MGC" or "GC" => 0.1,
+            "CL" or "MCL" => 0.01,
+            _ => 0,
+        };
+        if (value is not double price || !double.IsFinite(price) || Math.Abs(price) > 1_000_000
+            || (price <= 0 && symbol is not ("CL" or "MCL"))) return null;
+        // Other recognized contracts can still be observed. Their prices do not feed calculated dollars.
+        if (tick == 0) return symbol is not null && RootSet.Contains(symbol) ? price : null;
+        var size = Quantity(averageQuantity) ?? 1;
+        var step = tick / size;
+        return Math.Abs(price - Math.Round(price / step) * step) <= (size > 1 ? 0.005000001 : 0.00000001) ? price : null;
+    }
+
     public static readonly string[] Roots =
     {
         "MNQ", "NQ", "MES", "ES", "MYM", "YM", "M2K", "RTY", "MGC", "GC",
@@ -112,7 +143,6 @@ internal sealed class ExecutionParser
     /// <summary>How long a field read earlier for the same order is kept while later scans miss it.</summary>
     public static readonly TimeSpan StickyFieldFor = TimeSpan.FromSeconds(15);
     /// <summary>Above this a "quantity" is a misread price, not a contract or lot count.</summary>
-    public const double MaxPlausibleQuantity = 1000;
 
     private static readonly string[] StickyKeys = { "SYMBOL", "SIDE", "QTY", "TYPE", "ENTRY", "STOP", "TARGET", "RISK", "REWARD" };
     private readonly Dictionary<string, (string Value, DateTime At)> _sticky = new();
@@ -178,7 +208,7 @@ internal sealed class ExecutionParser
         _missingScans = needed;
         _lastActiveStatus = null;
         _sticky.Clear();
-        return "JARVIS_OCR_EXECUTION|STATUS=FLAT|SINCE=" + _missingSince.Value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+        return "JARVIS_OCR_EXECUTION|STATUS=FLAT|EVIDENCE=CHART_EMPTY|SINCE=" + _missingSince.Value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -319,8 +349,11 @@ internal sealed class ExecutionParser
 
         var qty = ParseNumber(Get("QTY"));
         var entry = ParseNumber(Get("ENTRY"));
-        if (qty is not null && (qty > MaxPlausibleQuantity || qty <= 0 || (entry is not null && Math.Abs(qty.Value - entry.Value) < 0.000001)))
+        if (qty is not null && (InstrumentCatalog.Quantity(qty) is null || (entry is not null && Math.Abs(qty.Value - entry.Value) < 0.000001)))
+        {
+            Put("QTY_REJECTED", Get("QTY"));
             Put("QTY", "");
+        }
 
         bool Conflicts(string key)
         {
@@ -330,6 +363,13 @@ internal sealed class ExecutionParser
         if (Conflicts("SYMBOL") || Conflicts("SIDE")) _sticky.Clear();
 
         var status = Get("STATUS");
+        // The journal owns held positions. Draft/order fields must not fill missing
+        // position fields or turn a carried observation into fresh evidence.
+        if (status == "OPEN")
+        {
+            _sticky.Clear();
+            return string.Join("|", parts);
+        }
         foreach (var key in StickyKeys)
         {
             // After a fill TradingView drops the order type; do not carry it into the position.
@@ -493,7 +533,8 @@ internal sealed class ExecutionParser
 
         // A live position has its own quantity/P&L/close row. Exit orders alone
         // cannot prove a fill, and the exit's LIMIT/STOP is not the entry type.
-        var live = TryBuildLivePosition(rows, reconstructed, symbol);
+        var liveSymbol = liveAnchor is null ? symbol : InferSymbol(rows, liveAnchor, titleSymbol) ?? symbol;
+        var live = TryBuildLivePosition(rows, reconstructed, liveSymbol);
         if (live is not null) return live;
 
         if (reconstructed.Count == 0) return null;
@@ -579,7 +620,7 @@ internal sealed class ExecutionParser
             $"TYPE={entry.Type}",
             $"SYMBOL={symbol ?? ""}",
             $"ENTRY={Format(entry.Price)}",
-            $"CURRENT={Format(FindCurrentPrice(rows, entry.Anchor))}",
+            $"CURRENT={Format(FindCurrentPrice(rows, symbol))}",
             $"STOP={Format(stop)}",
             $"TARGET={Format(target)}"
         });
@@ -635,8 +676,6 @@ internal sealed class ExecutionParser
 
     private static string? TryBuildLivePosition(List<OcrRow> rows, List<ReconstructedOrder> orders, string? symbol)
     {
-        if (rows.Any(row => Regex.IsMatch(row.Text, @"change order quantity|change order type", RegexOptions.IgnoreCase))) return null;
-
         var moneyRows = LiveMoneyRows(rows);
         if (moneyRows.Count == 0) return null;
 
@@ -651,9 +690,12 @@ internal sealed class ExecutionParser
                 ? moneyRows[0]
                 : null;
         if (position is null) return null;
+        var signed = IsSigned(position.QuantityToken);
+        if (!signed && rows.Any(row => Regex.IsMatch(row.Text, @"change order quantity|change order type", RegexOptions.IgnoreCase))) return null;
 
         var quantity = Math.Abs(position.SignedQuantity);
         if (quantity <= 0) quantity = QuantityBoxLeftOf(rows, position.Row) ?? 0;
+        var quantitySource = quantity > 0 ? "POSITION" : "BRACKET";
         if (quantity <= 0)
         {
             // Bare "+14.00 USD" chip: only a position when same-side exit orders agree on the size.
@@ -668,9 +710,9 @@ internal sealed class ExecutionParser
             var stopLimit = orders.Any(order => order.Type == "STOP") && orders.Any(order => order.Type == "LIMIT");
             if (sizes.Count == 1) quantity = sizes[0];
             else if (sizes.Count == 0 && stopLimit)
-                // A P&L chip plus a same-side stop AND limit is a live bracketed position; the size is
-                // derived from P&L / (price move x contract point value), or left blank for the sticky read.
-                quantity = QuantityFromPnl(symbol, FindOrderPrice(rows, position.Row), FindCurrentPrice(rows, position.Row), position.Pnl) ?? 0;
+                // A bracket may corroborate a position. P&L divided by a price move
+                // can amplify OCR error, so do not infer size from it.
+                quantity = 0;
             else return null;
         }
         if (symbol is null) return null;
@@ -686,6 +728,9 @@ internal sealed class ExecutionParser
                     ? (actions[0] == "SELL" ? "LONG" : "SHORT")
                     : null;
         if (side is null) return null;
+        exits = orders.Where(order => order.Action == (side == "LONG" ? "SELL" : "BUY")
+            && (order.Contract is null || InstrumentCatalog.NormalizeContractRoot(order.Contract) == symbol)
+            && (order.Quantity is null || (InstrumentCatalog.Quantity(order.Quantity) is double size && (quantity <= 0 || size <= quantity)))).ToList();
 
         var entry = FindOrderPrice(rows, position.Row);
         if (entry is null) return null;
@@ -696,14 +741,26 @@ internal sealed class ExecutionParser
             ?? FindLiveBracketPrice(rows, position.Row, quantity, negative: true);
         var target = exits.FirstOrDefault(order => order.Type == "LIMIT")?.Price
             ?? FindLiveBracketPrice(rows, position.Row, quantity, negative: false);
+        var targets = exits.Where(order => order.Type == "LIMIT" && order.Price is not null && order.Quantity is not null)
+            .Select(order => $"{Format(order.Price)}:{Format(order.Quantity)}").ToArray();
+        var stops = exits.Where(order => order.Type == "STOP" && order.Price is not null && order.Quantity is not null)
+            .Select(order => $"{Format(order.Price)}:{Format(order.Quantity)}").ToArray();
 
         return string.Join("|", new[] {
             "JARVIS_OCR_EXECUTION", "STATUS=OPEN", $"SYMBOL={symbol}", $"SIDE={side}",
-            $"QTY={(quantity > 0 ? Format(quantity) : "")}", "TYPE=", $"ENTRY={Format(entry)}",
-            $"CURRENT={Format(FindCurrentPrice(rows, position.Row))}",
-            $"STOP={Format(stop)}",
-            $"TARGET={Format(target)}", $"PNL={Format(position.Pnl)}"
+            $"QTY={(quantity > 0 ? Format(quantity) : "")}", $"QTY_SOURCE={quantitySource}", "TYPE=", $"ENTRY={Format(entry)}",
+            $"CURRENT={Format(FindCurrentPrice(rows, symbol))}",
+            $"STOP={Format(stop)}", $"STOPS={string.Join(";", stops)}",
+            $"TARGET={Format(target)}", $"TARGETS={string.Join(";", targets)}", $"PNL={Format(position.Pnl)}",
+            $"CONTRACT={PositionContract(rows, symbol)}", $"EVIDENCE={(signed ? "POSITION_SIGNED" : "POSITION_BRACKET")}"
         });
+    }
+
+    private static string? PositionContract(List<OcrRow> rows, string symbol)
+    {
+        var contracts = rows.SelectMany(row => Regex.Matches(row.Text, $@"\b{Regex.Escape(symbol)}[FGHJKMNQUVXZ]\d{{1,4}}\b", RegexOptions.IgnoreCase)
+            .Select(match => match.Value.ToUpperInvariant())).Distinct().ToArray();
+        return contracts.Length == 1 ? contracts[0] : null;
     }
 
     private static double? FindLiveBracketPrice(List<OcrRow> rows, OcrRow positionAnchor, double quantity, bool negative)
@@ -728,22 +785,6 @@ internal sealed class ExecutionParser
     /// divider as |, I, l or !, glues "USD" to the amount, and may append the contract label on the same line.
     /// </summary>
     /// <summary>Exchange dollar value of one full point per contract (CME specs).</summary>
-    private static readonly Dictionary<string, double> PointValue = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["MNQ"] = 2, ["NQ"] = 20, ["MES"] = 5, ["ES"] = 50, ["MYM"] = 0.5, ["YM"] = 5,
-        ["M2K"] = 5, ["RTY"] = 50, ["MGC"] = 10, ["GC"] = 100,
-    };
-
-    private static double? QuantityFromPnl(string? symbol, double? entry, double? current, double pnl)
-    {
-        if (symbol is null || entry is null || current is null || !PointValue.TryGetValue(symbol, out var pv)) return null;
-        var move = Math.Abs(current.Value - entry.Value) * pv;
-        if (move < 0.01 || Math.Abs(pnl) < 0.01) return null;
-        var q = Math.Abs(pnl) / move;
-        var rounded = Math.Round(q);
-        return rounded >= 1 && Math.Abs(q - rounded) <= 0.15 ? rounded : null;
-    }
-
     /// <summary>TradingView's quantity box ("1") read as a separate OCR row on the same line, just left of the chip.</summary>
     private static double? QuantityBoxLeftOf(List<OcrRow> rows, OcrRow chip)
     {
@@ -900,7 +941,7 @@ internal sealed class ExecutionParser
             $"TYPE={orderType ?? ""}",
             $"SYMBOL={symbol ?? ""}",
             $"ENTRY={Format(entryPrice)}",
-            $"CURRENT={Format(FindCurrentPrice(rows, ticketAnchor))}",
+            $"CURRENT={Format(FindCurrentPrice(rows, symbol))}",
             $"STOP={Format(stopPrice)}",
             $"TARGET={Format(targetPrice)}"
         });
@@ -1019,31 +1060,29 @@ internal sealed class ExecutionParser
         return null;
     }
 
-    private static double? FindCurrentPrice(List<OcrRow> rows, OcrRow activeAnchor)
+    private static double? FindCurrentPrice(List<OcrRow> rows, string? symbol)
     {
         // Only explicitly labelled last/current values. Bid/ask midpoints and
         // nearby indicator/crosshair prices are not the current chart price.
-        foreach (var row in rows)
-        {
-            var match = Regex.Match(row.Text, @"\b(?:Last|Current)\s*:?\s*([\d,]+(?:\.\d+)?)", RegexOptions.IgnoreCase);
-            if (match.Success)
-            {
-                var value = ParseNumber(match.Groups[1].Value.Replace(",", ""));
-                if (value >= 100) return value;
-            }
-        }
         // TradingView's current price marker pairs a contract name with its
         // price on the right axis (for example MYMZ2026 | 52,383).
         foreach (var row in rows.Where(row => InstrumentCatalog.ContractMarker.IsMatch(row.Text.Trim())))
         {
-            var inline = Regex.Match(row.Text.Trim(), @"^\S+\s+([\d,]+(?:\.\d+)?)$");
-            if (inline.Success) return ParseNumber(inline.Groups[1].Value.Replace(",", ""));
+            var token = row.Text.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+            if (symbol is null || InstrumentCatalog.NormalizeContractRoot(token) != symbol) continue;
+            var inline = Regex.Match(row.Text.Trim(), @"^\S+\s+(-?[\d,]+(?:\.\d+)?)$");
+            if (inline.Success && InstrumentCatalog.Price(symbol, ParseNumber(inline.Groups[1].Value)) is double inlinePrice) return inlinePrice;
             var price = rows.Where(other => other.X >= row.X + row.Width - 4 && other.X <= row.X + row.Width + 100)
-                .Where(other => Regex.IsMatch(other.Text.Trim(), @"^[\d,]+(?:\.\d+)?$") && VerticalDistance(other, row) < 10)
-                .OrderBy(other => VerticalDistance(other, row)).Select(other => ExtractPrice(other.Text)).FirstOrDefault(value => value is not null);
+                .Where(other => Regex.IsMatch(other.Text.Trim(), @"^-?[\d,]+(?:\.\d+)?$") && VerticalDistance(other, row) < 10)
+                .OrderBy(other => VerticalDistance(other, row))
+                .Select(other => InstrumentCatalog.Price(symbol, ParseNumber(other.Text.Trim()))).FirstOrDefault(value => value is not null);
             if (price is not null) return price;
         }
-        return null;
+        var labels = rows.Select(row => Regex.Match(row.Text.Trim(), @"^(?:Last|Current)\s*:?\s*(-?[\d,]+(?:\.\d+)?)$", RegexOptions.IgnoreCase))
+            .Where(match => match.Success)
+            .Select(match => InstrumentCatalog.Price(symbol, ParseNumber(match.Groups[1].Value)))
+            .Where(value => value is not null).Distinct().ToArray();
+        return labels.Length == 1 ? labels[0] : null;
     }
 
     private static double? FindNearestPrice(List<OcrRow> rows, OcrRow anchor, bool preferRight)

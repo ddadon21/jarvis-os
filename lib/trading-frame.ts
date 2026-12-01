@@ -1,4 +1,5 @@
 import type { TradingObserverState } from "./trading-runtime";
+import { contractQuantity, executionInstrument, executionPrice, type ExecutionTarget, type ObservationSource } from "./trading-session.ts";
 
 export type FrameRead = {
   brokerPanelVisible: boolean;
@@ -24,7 +25,42 @@ export type FrameRead = {
   intentState: "NONE" | "PREPARING" | "ORDER_WORKING" | "POSITION_OPEN" | "UNKNOWN";
   orderTicketVisible: boolean;
   detailsObservedAt?: string;
+  positionObservedAt?: string | null;
+  positionHeld?: boolean;
+  positionId?: string | null;
+  positionOpenedAt?: string | null;
+  positionContract?: string | null;
+  flatEvidence?: string | null;
+  protectiveOrders?: ScreenProtectiveOrder[];
+  observationSource?: ObservationSource;
+  currentPriceAt?: string | null;
+  currentPriceSource?: ObservationSource;
+  openPnlAt?: string | null;
+  openPnlSource?: ObservationSource;
+  initialStop?: number | null;
+  initialTarget?: number | null;
+  initialTargets?: ExecutionTarget[] | null;
+  initialEntry?: number | null;
+  initialQuantity?: number | null;
+  targets?: ExecutionTarget[] | null;
 };
+
+export type ScreenProtectiveOrder = {
+  localId: string;
+  role: "STOP" | "TARGET";
+  price: number;
+  quantity: number | null;
+  status: "VISIBLE" | "UNOBSERVED";
+  lastSeenAt: string;
+};
+
+export function observerClosure(text: string, positionId: string | null | undefined) {
+  if (!positionId) return null;
+  const line = text.split(/\r?\n/).find((value) => value.startsWith(`JARVIS_POSITION_CLOSURE|POSITION_ID=${positionId}|`));
+  const match = line?.match(/^JARVIS_POSITION_CLOSURE\|POSITION_ID=(obs-[A-Za-z0-9:_-]{1,160})\|AT=([^|]+)\|EVIDENCE=(POSITIONS_EMPTY|OPPOSITE_POSITION_CONFIRMED)$/);
+  const at = normalizeDate(match?.[2]);
+  return match && at ? { id: match[1], at, evidence: match[3] } : null;
+}
 
 export type SemanticExecutionRead = {
   frame: FrameRead;
@@ -73,6 +109,8 @@ function compatibleExecution(a: Pick<FrameRead, "symbol" | "side">, b: Pick<Fram
 
 export function mergeVisualWithSemantic(visual: FrameRead, semantic: FrameRead | null): FrameRead {
   if (!semantic) return visual;
+  if (semantic.positionStatus === "OPEN") return semantic;
+  if (visual.positionStatus === "OPEN") return visual;
   // A coherent visual read may explicitly clear a draft. Never refill it with
   // a stale OCR order, or combine facts from different split-screen instruments.
   if (visual.positionStatus === "FLAT" && visual.intentState === "NONE" && visual.confidence >= 0.55) return visual;
@@ -131,6 +169,7 @@ export function inspectLocalOcrExecution(semanticText: string): SemanticExecutio
       frame: {
         brokerPanelVisible: true,
         positionStatus: "FLAT",
+        flatEvidence: fields.EVIDENCE,
         symbol: null,
         orderType: null,
         side: null,
@@ -156,16 +195,18 @@ export function inspectLocalOcrExecution(semanticText: string): SemanticExecutio
 
   const side = fields.SIDE === "LONG" || fields.SIDE === "SHORT" ? fields.SIDE : null;
   const orderType = fields.TYPE === "LIMIT" || fields.TYPE === "STOP" || fields.TYPE === "MARKET" ? fields.TYPE : null;
-  const quantity = parseSemanticNumber(fields.QTY);
-  const entryPrice = parseSemanticNumber(fields.ENTRY);
-  const currentPrice = parseSemanticNumber(fields.CURRENT);
-  const stopPrice = parseSemanticNumber(fields.STOP);
-  const targetPrice = parseSemanticNumber(fields.TARGET);
+  const rawQuantity = parseSemanticNumber(fields.QTY);
+  const quantity = fields.QTY_SOURCE === "BRACKET" ? null : contractQuantity(rawQuantity);
   const riskUsd = parseSemanticNumber(fields.RISK);
   const rewardUsd = parseSemanticNumber(fields.REWARD);
   const symbol = normalizeTradingSymbol(fields.SYMBOL || null);
 
   const isOpen = fields.STATUS === "OPEN";
+  const entryPrice = executionPrice(symbol, parseSemanticNumber(fields.ENTRY), isOpen ? quantity : null);
+  const currentPrice = executionPrice(symbol, parseSemanticNumber(fields.CURRENT));
+  const stopPrice = executionPrice(symbol, parseSemanticNumber(fields.STOP));
+  const targetPrice = executionPrice(symbol, parseSemanticNumber(fields.TARGET));
+  const initialQuantity = contractQuantity(parseSemanticNumber(fields.INITIAL_QTY));
   const isPreparing = fields.STATUS === "PREPARING";
   const detailCount = [symbol, side, quantity, orderType, entryPrice, stopPrice, targetPrice].filter((value) => value != null).length;
   return {
@@ -184,6 +225,23 @@ export function inspectLocalOcrExecution(semanticText: string): SemanticExecutio
       riskUsd,
       rewardUsd,
       openPnl: isOpen ? parseSemanticNumber(fields.PNL) : null,
+      observationSource: "SCREEN_OCR",
+      positionObservedAt: normalizeDate(fields.POSITION_AT),
+      positionHeld: fields.HELD === "UNCERTAIN",
+      positionId: /^obs-[A-Za-z0-9:_-]{1,160}$/.test(fields.POSITION_ID ?? "") ? fields.POSITION_ID : null,
+      positionOpenedAt: normalizeDate(fields.POSITION_OPENED_AT),
+      positionContract: fields.CONTRACT && executionInstrument(fields.CONTRACT) === symbol ? fields.CONTRACT : null,
+      protectiveOrders: parseProtectiveOrders(symbol, fields.PROTECTIVE),
+      currentPriceAt: fields.HELD || "PRICE_AT" in fields ? normalizeDate(fields.PRICE_AT) : undefined,
+      currentPriceSource: "SCREEN_OCR",
+      openPnlAt: fields.HELD || "PNL_AT" in fields ? normalizeDate(fields.PNL_AT) : undefined,
+      openPnlSource: "SCREEN_OCR",
+      initialStop: executionPrice(symbol, parseSemanticNumber(fields.INITIAL_STOP)),
+      initialTarget: executionPrice(symbol, parseSemanticNumber(fields.INITIAL_TARGET)),
+      initialTargets: parseTargets(symbol, fields.INITIAL_TARGETS),
+      initialEntry: executionPrice(symbol, parseSemanticNumber(fields.INITIAL_ENTRY), initialQuantity),
+      initialQuantity,
+      targets: parseTargets(symbol, fields.TARGETS),
       tradeRealizedPnl: null,
       balance: null,
       equity: null,
@@ -193,7 +251,9 @@ export function inspectLocalOcrExecution(semanticText: string): SemanticExecutio
           ? "Local Windows OCR confirmed a live TradingView position."
           : isPreparing
             ? "Local Windows OCR read the draft TradingView order before submission."
-            : "Local Windows OCR read the visible TradingView working order."
+            : "Local Windows OCR read the visible TradingView working order.",
+        ...(rawQuantity != null && contractQuantity(rawQuantity) == null || fields.QTY_REJECTED
+          ? ["Rejected implausible contract quantity from screen evidence."] : []),
       ],
       note: isOpen
         ? "Live position detected locally from TradingView."
@@ -212,6 +272,35 @@ function parseSemanticNumber(raw: string | undefined): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+function parseTargets(symbol: string | null, raw: string | undefined): ExecutionTarget[] | null {
+  if (!raw) return null;
+  const targets: ExecutionTarget[] = [];
+  for (const part of raw.split(";")) {
+    const [price, quantity, extra] = part.split(":");
+    const orderPrice = executionPrice(symbol, parseSemanticNumber(price));
+    const size = contractQuantity(parseSemanticNumber(quantity));
+    if (extra !== undefined || orderPrice == null || size == null) return [];
+    targets.push({ price: orderPrice, quantity: size });
+  }
+  return targets;
+}
+
+function parseProtectiveOrders(symbol: string | null, raw: string | undefined): ScreenProtectiveOrder[] {
+  const orders: ScreenProtectiveOrder[] = [];
+  for (const field of raw?.split(";").slice(0, 100) ?? []) {
+    const [localId, role, priceText, size, status, ticks] = field.split(":");
+    const price = executionPrice(symbol, parseSemanticNumber(priceText));
+    const quantity = contractQuantity(parseSemanticNumber(size));
+    if (!/^[a-f0-9]{32}$/.test(localId) || (role !== "STOP" && role !== "TARGET")
+      || (status !== "VISIBLE" && status !== "UNOBSERVED") || price == null || (size && quantity == null)
+      || !/^\d{17,19}$/.test(ticks ?? "")) continue;
+    const lastSeen = new Date((Number(ticks) - 621355968000000000) / 10_000);
+    if (!Number.isFinite(lastSeen.getTime())) continue;
+    orders.push({ localId, role, price, quantity, status, lastSeenAt: lastSeen.toISOString() });
+  }
+  return orders;
+}
+
 export function inspectSemanticExecution(semanticText: string, activeSymbol: string | null = null): SemanticExecutionRead | null {
   const text = semanticText.replace(/\r/g, "");
   const lines = text.split("\n").map((line) => line.trim()).filter(Boolean).filter(line => {
@@ -222,7 +311,13 @@ export function inspectSemanticExecution(semanticText: string, activeSymbol: str
   const hasQuantityEditor = lines.some((line) => /\bedit\s*\|\s*quantity\b/i.test(line) || /\bchange order quantity\b/i.test(line));
   const hasOrderTypeControl = lines.some((line) => /\bchange order type\b/i.test(line));
   const orderTicketVisible = hasQuantityEditor || hasOrderTypeControl;
-  const details = extractSemanticOrderDetails(lines);
+  const draft = extractSemanticOrderDetails(lines);
+  const details = {
+    ...draft, quantity: contractQuantity(draft.quantity),
+    entryPrice: executionPrice(draft.symbol, draft.entryPrice),
+    stopPrice: executionPrice(draft.symbol, draft.stopPrice),
+    targetPrice: executionPrice(draft.symbol, draft.targetPrice),
+  };
 
   if (evidence.cancelControl && !orderTicketVisible) {
     const facts: string[] = ["TradingView accessibility confirms a working order."];
@@ -236,6 +331,7 @@ export function inspectSemanticExecution(semanticText: string, activeSymbol: str
       source: "semantic",
       frame: {
         brokerPanelVisible: true,
+        observationSource: "SCREEN_ACCESSIBILITY",
         positionStatus: "PENDING",
         symbol: details.symbol,
         orderType: details.orderType,
@@ -263,6 +359,7 @@ export function inspectSemanticExecution(semanticText: string, activeSymbol: str
       source: "semantic",
       frame: {
         brokerPanelVisible: true,
+        observationSource: "SCREEN_ACCESSIBILITY",
         positionStatus: "UNKNOWN",
         symbol: details.symbol,
         orderType: details.orderType,
@@ -301,7 +398,7 @@ export function fuseExecutionReads(
   // Accessibility often lists the protective SELL/BUY exits as working
   // orders. An OCR position row with remaining size and live P&L takes
   // precedence; those exits must not become a new opposite-side entry.
-  if (o.positionStatus === "OPEN" && a.positionStatus !== "OPEN") return ocr;
+  if (o.positionStatus === "OPEN") return ocr;
 
   if (a.symbol && o.symbol && !compatibleExecution(a, o)) {
     // Prefer the explicit draft being edited; do not fill its blanks from
@@ -343,7 +440,7 @@ export function fuseExecutionReads(
     [identityPrimary.targetPrice, identitySecondary.targetPrice].find((value): value is number => validTarget(value)) ?? null;
 
   const positionStatus: FrameRead["positionStatus"] =
-    a.positionStatus === "OPEN" || o.positionStatus === "OPEN" ? "OPEN" :
+    a.positionStatus === "OPEN" ? "OPEN" :
     o.intentState === "PREPARING" ? "UNKNOWN" :
     a.positionStatus === "PENDING" ? "PENDING" :
     a.intentState === "PREPARING" ? "UNKNOWN" :
@@ -405,13 +502,13 @@ export function mergeSemanticWithPrevious(
   previous: TradingObserverState | undefined,
   capturedAt: string = new Date().toISOString(),
 ): FrameRead {
+  if (frame.positionStatus === "OPEN") return frame;
   if (!previous || !compatibleExecution(frame, previous)) return frame;
   const detailTime = previous.detailsObservedAt ?? previous.observedAt ?? "";
   const age = Date.parse(capturedAt) - Date.parse(detailTime);
   if (!Number.isFinite(age) || age < 0 || age > 5_000) return frame;
   const samePhase = frame.intentState === previous.intentState;
-  const justFilled = previous.status === "PENDING" && frame.positionStatus === "OPEN";
-  if (!samePhase && !justFilled) return frame;
+  if (!samePhase) return frame;
   // Changed non-null facts are authoritative (including partial size and moved
   // stops). Richness is not a reason to overwrite a new quantity with an old one.
 
@@ -711,6 +808,8 @@ function findRiskRewardPriceFromRows(
 
 function normalizeTradingSymbol(raw: string | null): string | null {
   if (!raw) return null;
+  const instrument = executionInstrument(raw);
+  if (instrument) return instrument;
   const symbol = raw.toUpperCase().replace(/[^A-Z0-9!]/g, "");
   const reserved = new Set(["CLASS", "BUTTON", "GROUP", "TEXT", "ORDER", "ORDERS", "POSITION", "POSITIONS", "BUY", "SELL"]);
   if (!symbol || reserved.has(symbol)) return null;
@@ -757,17 +856,19 @@ function isObserverVersionAtLeast(version: string, major: number, minor: number,
 
 export function normalizeFrameRead(value: unknown): FrameRead {
   const v = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const symbol = normalizeTradingSymbol(cleanString(v.symbol, 24));
+  const quantity = contractQuantity(v.quantity);
   return {
     brokerPanelVisible: v.brokerPanelVisible === true,
     positionStatus: v.positionStatus === "OPEN" || v.positionStatus === "PENDING" || v.positionStatus === "FLAT" ? v.positionStatus : "UNKNOWN",
-    symbol: normalizeTradingSymbol(cleanString(v.symbol, 24)),
+    symbol,
     orderType: v.orderType === "LIMIT" || v.orderType === "STOP" || v.orderType === "MARKET" ? v.orderType : null,
     side: v.side === "LONG" || v.side === "SHORT" ? v.side : null,
-    quantity: numberOrNull(v.quantity),
-    entryPrice: numberOrNull(v.entryPrice),
-    currentPrice: numberOrNull(v.currentPrice),
-    stopPrice: numberOrNull(v.stopPrice),
-    targetPrice: numberOrNull(v.targetPrice),
+    quantity,
+    entryPrice: executionPrice(symbol, v.entryPrice, v.positionStatus === "OPEN" ? quantity : null),
+    currentPrice: executionPrice(symbol, v.currentPrice),
+    stopPrice: executionPrice(symbol, v.stopPrice),
+    targetPrice: executionPrice(symbol, v.targetPrice),
     riskUsd: numberOrNull(v.riskUsd),
     rewardUsd: numberOrNull(v.rewardUsd),
     openPnl: numberOrNull(v.openPnl),

@@ -38,7 +38,7 @@ Check("working order", events.Last().Type == "ORDER_WORKING");
 var open = "STATUS=OPEN|SYMBOL=MNQ|SIDE=LONG|QTY=2|ENTRY=21000|CURRENT={0}|STOP={1}|TARGET=21040|PNL={2}";
 Feed(string.Format(open, 21001, 20980, 4), 10);
 Feed(string.Format(open, 21002, 20980, 8), 11);
-Check("entry confirmed", events.Last().Type == "ENTRY" && events.Last().Price == 21000);
+Check("entry confirmed", events.Last(e => e.Type == "ENTRY").Price == 21000);
 Check("trade remembers prep time", life.OpenTrade?.PreparedAt == T(1));
 Feed(string.Format(open, 21020, 20980, 80), 20);
 Feed(string.Format(open, 20990, 20980, -40), 30);
@@ -47,13 +47,14 @@ Check("one stop flicker is ignored", !events.Any(e => e.Type == "STOP_MOVED"));
 Feed(string.Format(open, 21012, 21000, 48), 41);
 Check("stop move confirmed", events.Count(e => e.Type == "STOP_MOVED") == 1 && events.Last().StopPrice == 21000);
 Feed(string.Format(open, 21030, 21000, 120), 60);
-Feed("STATUS=FLAT", 61);
+Feed("STATUS=FLAT|EVIDENCE=POSITIONS_EMPTY", 61);
 Check("single flat read does not exit", !events.Any(e => e.Type == "EXIT"));
-Feed("STATUS=FLAT", 62);
+Feed("STATUS=FLAT|EVIDENCE=POSITIONS_EMPTY", 62);
 var exit = events.Last();
 Check("exit confirmed", exit.Type == "EXIT");
-Check("exit uses last seen price", exit.Price == 21030);
-Check("exit reports last observed pnl", Equals(exit.Payload["realizedPnl"], 120d));
+Check("screen exit leaves fill price unverified", exit.Price is null && Equals(exit.Payload["lastObservedMarketPrice"], 21030d));
+Check("screen exit preserves open pnl evidence without claiming realized pnl",
+    !exit.Payload.ContainsKey("realizedPnl") && Equals(exit.Payload["lastObservedOpenPnl"], 120d));
 Check("mfe tracked", Equals(exit.Payload["mfePrice"], 21030d));
 Check("mae tracked", Equals(exit.Payload["maePrice"], 20990d));
 Check("initial stop preserved", Equals(exit.Payload["initialStop"], 20980d));
@@ -64,7 +65,9 @@ Check("all events share one trade id", events.Where(e => e.TradeId is not null).
 var closedTrade = life.LastClosedTrade!;
 var note = TradeNotes.Render(closedTrade, events);
 Check("note has frontmatter id", note.Contains($"trade_id: \"{closedTrade.Id}\""));
-Check("note R multiple (30 pts / 20 risk = 1.50R)", note.Contains("result_r: 1.5"), note.Split('\n').FirstOrDefault(l => l.StartsWith("result_r")));
+Check("note does not infer a realized R multiple", !note.Contains("result_r: 1.5"));
+closedTrade.ExitPrice = 21030;
+Check("note R multiple uses a confirmed price", TradeNotes.Render(closedTrade, events).Contains("result_r: 1.5"));
 Check("note timeline lists stop move", note.Contains("**STOP MOVED** stop → 21000"));
 Check("note file name is filesystem safe", !TradeNotes.FileName(closedTrade).Contains(':'));
 
@@ -83,7 +86,7 @@ foreach (var (line, s) in new[] {
     ("STATUS=OPEN|SYMBOL=MNQ|SIDE=SHORT|QTY=1|ENTRY=99|CURRENT=99", 2), ("STATUS=OPEN|SYMBOL=MNQ|SIDE=SHORT|QTY=1|ENTRY=99|CURRENT=98", 3) })
     revEvents.AddRange(rev.Observe(R(line, s)));
 Check("two opposite reads do not reverse a confirmed position", revEvents.Select(e => e.Type).SequenceEqual(new[] { "ENTRY" }), string.Join(",", revEvents.Select(e => e.Type)));
-for (var k = 4; k < 4 + TradeLifecycle.ReversalConfirmReads; k++) revEvents.AddRange(rev.Observe(R("STATUS=OPEN|SYMBOL=MNQ|SIDE=SHORT|QTY=1|ENTRY=99|CURRENT=98", k)));
+for (var k = 4; k < 4 + TradeLifecycle.ReversalConfirmReads; k++) revEvents.AddRange(rev.Observe(R("STATUS=OPEN|SYMBOL=MNQ|SIDE=SHORT|QTY=1|ENTRY=99|CURRENT=98|EVIDENCE=POSITION_SIGNED", k)));
 Check("sustained reversal closes then opens", revEvents.Select(e => e.Type).SequenceEqual(new[] { "ENTRY", "EXIT", "ENTRY" }), string.Join(",", revEvents.Select(e => e.Type)));
 
 // ---- Held position (real Nov 30 MNQ long): exit orders misread as a new SHORT never close it ----
@@ -94,18 +97,114 @@ var longRead = "STATUS=OPEN|SYMBOL=MNQ|SIDE=LONG|QTY=1|ENTRY=27060.75|CURRENT={0
 H(string.Format(longRead, 27067.75, 14), 0); H(string.Format(longRead, 27067.75, 14), 1);
 for (var k = 2; k < 12; k++) H("STATUS=PREPARING|SYMBOL=NQ|SIDE=SHORT|TYPE=LIMIT|ENTRY=27299.75|STOP=27036.5", k);
 H("STATUS=PENDING|SYMBOL=MNQ|SIDE=SHORT|QTY=1|TYPE=LIMIT|ENTRY=27299.75", 12); H("STATUS=PENDING|SYMBOL=MNQ|SIDE=SHORT|QTY=1|TYPE=LIMIT|ENTRY=27299.75", 13);
-Check("misreads never close a held position", holdEvents.Select(e => e.Type).SequenceEqual(new[] { "ENTRY" }) && hold.ConfirmedStatus == "OPEN", string.Join(",", holdEvents.Select(e => e.Type)));
+Check("misreads never close a held position", holdEvents.Where(e => e.Type != "PROTECTIVE_ORDERS").Select(e => e.Type).SequenceEqual(new[] { "ENTRY" }) && hold.ConfirmedStatus == "OPEN", string.Join(",", holdEvents.Select(e => e.Type)));
 Check("misreads are flagged uncertain", hold.UncertainReads == 12, hold.UncertainReads.ToString());
 var shown = hold.Display(R("STATUS=PREPARING|SYMBOL=NQ|SIDE=SHORT|ENTRY=27299.75", 14), T(14));
 Check("display keeps the confirmed long", shown is { Status: "OPEN", Side: "LONG", Entry: 27060.75, Stop: 26936, Target: 27299.75, Quantity: 1, Pnl: 14 }, shown?.ToString());
 Check("held canonical says uncertain", hold.HeldCanonical(T(14))?.Contains("SIDE=LONG") == true && hold.HeldCanonical(T(14))!.Contains("HELD=UNCERTAIN"), hold.HeldCanonical(T(14)));
 H(string.Format(longRead, 27080.75, 40), 15);
 Check("good read clears uncertainty and updates P&L", hold.UncertainReads == 0 && hold.Display(null, T(15))?.Pnl == 40);
-H("STATUS=FLAT", 20); H("STATUS=FLAT", 21);
-Check("only a confirmed flat closes it, once", holdEvents.Select(e => e.Type).SequenceEqual(new[] { "ENTRY", "EXIT" }) && hold.HeldCanonical(T(22)) is null, string.Join(",", holdEvents.Select(e => e.Type)));
+H("STATUS=FLAT|EVIDENCE=POSITIONS_EMPTY", 20); H("STATUS=FLAT|EVIDENCE=POSITIONS_EMPTY", 21);
+Check("only a confirmed flat closes it, once", holdEvents.Where(e => e.Type != "PROTECTIVE_ORDERS").Select(e => e.Type).SequenceEqual(new[] { "ENTRY", "EXIT" }) && hold.HeldCanonical(T(22)) is null, string.Join(",", holdEvents.Select(e => e.Type)));
+
+// Nov 30 regression. The retained screenshot contains 299.05 near the right
+// edge and the journal accepted it as size. The exact originating OCR row is unknown.
+var integrity = new TradeLifecycle();
+var integrityEvents = new List<JournalEvent>();
+void I(string fields, double sec) => integrityEvents.AddRange(integrity.Observe(R(fields, sec)));
+const string positionRead = "STATUS=OPEN|SYMBOL=MNQ|SIDE=LONG|ENTRY=27019.50";
+I(positionRead + "|QTY=1|CURRENT=27096.75|PNL=154.5", 0);
+I(positionRead + "|QTY=1|CURRENT=27096.75|PNL=154.5", 1);
+I(positionRead + "|QTY=299.05|PNL=99999", 2);
+I(positionRead + "|QTY=299.05|PNL=99999", 3);
+Check("fractional size quarantines its pnl and does not alter the position", integrity.OpenTrade is { Quantity: 1, LastPnl: 154.5 }
+    && !integrityEvents.Any(e => e.Type == "SIZE_CHANGED"));
+Check("price and pnl carry original observation times through incomplete reads",
+    integrity.Display(null, T(5)) is { CurrentAt: var priceAt, PnlAt: var pnlAt } && priceAt == T(1) && pnlAt == T(1));
+I(positionRead + "|QTY=3|QTY_SOURCE=BRACKET", 4);
+I(positionRead + "|QTY=3|QTY_SOURCE=BRACKET", 5);
+Check("protective order size cannot change position quantity", integrity.OpenTrade?.Quantity == 1);
+I(positionRead + "|QTY=3|STOP=26910.50", 6);
+I(positionRead + "|QTY=3|STOP=27084.50", 7);
+Check("legitimate size addition across a stop edit is retained", integrity.OpenTrade?.Quantity == 3);
+I(positionRead + "|QTY=2|CURRENT=27096.10|TARGETS=27284.25:1;27300:1", 8);
+I(positionRead + "|QTY=2|CURRENT=27096.10|TARGETS=27284.25:1;27300:1", 9);
+Check("legitimate reduction and independently sized targets survive",
+    integrity.OpenTrade?.Quantity == 2 && integrity.Display(null, T(9))?.Targets?.Count == 2);
+I(positionRead + "|QTY=2|CURRENT=27000.00|PNL=90", 8);
+Check("older and off-tick readings cannot overwrite held market price", integrity.OpenTrade?.LastCurrent == 27096.75);
+I("STATUS=PREPARING|SYMBOL=MNQ|SIDE=SHORT|QTY=2", 10);
+Check("protective order activity preserves one continuous position", integrity.OpenTrade is { Side: "LONG" }
+    && integrityEvents.Count(e => e.Type == "ENTRY") == 1);
+Check("price in quantity field is never promoted", R(positionRead + "|QTY=27019.50", 11) is { Quantity: null, QuantityRejected: true });
+Check("pending order price remains tick-aligned while averaged fills can be between ticks",
+    R("STATUS=PENDING|SYMBOL=MNQ|SIDE=LONG|QTY=2|ENTRY=27019.625", 11).Entry is null
+    && R("STATUS=OPEN|SYMBOL=MNQ|SIDE=LONG|QTY=2|ENTRY=27019.625", 11).Entry == 27019.625);
 
 // ---- Outbox ----
 var tmp = Path.Combine(Path.GetTempPath(), "jarvis-core-tests-" + Guid.NewGuid().ToString("N"));
+var lifecycleStore = new TradeJournalStore(Path.Combine(tmp, "lifecycle"));
+var acrossRestart = new TradeLifecycle { Scope = "test-account" };
+const string overnight = "STATUS=OPEN|SYMBOL=MNQ|CONTRACT=MNQZ2026|SIDE=LONG|QTY=3|ENTRY=27019.50|STOP=26910.50|STOPS=26910.50:2;26905.50:1|TARGETS=27284.25:1;27300:2";
+acrossRestart.Observe(R(overnight, 0));
+var original = acrossRestart.Observe(R(overnight, 1));
+var originalId = acrossRestart.OpenTrade!.Id;
+var originalTarget = acrossRestart.OpenTrade.ProtectiveOrders.Single(order => order.Role == "TARGET" && order.Quantity == 2).LocalId;
+Check("multiple protective stops have separate local identities", acrossRestart.OpenTrade.ProtectiveOrders.Count(order => order.Role == "STOP") == 2);
+lifecycleStore.SaveCheckpoint(new(acrossRestart.Checkpoint(), original, original, new()));
+lifecycleStore.Append(original);
+lifecycleStore.Append(lifecycleStore.LoadCheckpoint()!.PendingWrites);
+Check("interrupted journal append is idempotent", File.ReadLines(lifecycleStore.EventsPath).Count() == original.Count);
+var resumed = new TradeLifecycle { Scope = "test-account" };
+Check("checkpoint restores the same trade and refuses the wrong account",
+    resumed.Restore(lifecycleStore.LoadCheckpoint()!.Lifecycle) && resumed.OpenTrade?.Id == originalId
+    && !new TradeLifecycle { Scope = "other-account" }.Restore(lifecycleStore.LoadCheckpoint()!.Lifecycle));
+var resumedPhase = new PhaseTracker();
+resumedPhase.RestoreOpen(resumed.OpenTrade!.OpenedAt);
+Check("restart resumes trade in progress without a fresh fill", resumedPhase.Phase == ObserverPhases.TradeInProgress);
+var resumedEvents = new List<JournalEvent>();
+void O(string sample, double seconds) => resumedEvents.AddRange(resumed.Observe(R(sample, seconds)));
+const int twoDays = 2 * 86400;
+O(overnight, twoDays);
+O(overnight.Replace("MNQZ2026", "MNQH2027").Replace("LONG", "SHORT"), twoDays + 1);
+O("STATUS=FLAT|EVIDENCE=CHART_EMPTY", twoDays + 2);
+O("STATUS=FLAT|EVIDENCE=CHART_EMPTY", twoDays + 3);
+Check("overnight and different-contract reads keep the same open trade", resumed.OpenTrade?.Id == originalId && resumedEvents.Count == 0);
+var reduced = overnight.Replace("QTY=3", "QTY=2").Replace("27284.25:1;", "");
+O(reduced, twoDays + 4);
+O(reduced, twoDays + 5);
+Check("partial reduction retains the remaining target and leaves unseen order status unknown",
+    resumed.OpenTrade?.Id == originalId && resumed.OpenTrade.Quantity == 2
+    && resumed.OpenTrade.ProtectiveOrders.Any(order => order.LocalId == originalTarget && order.Visible)
+    && resumed.OpenTrade.ProtectiveOrders.Any(order => order.Role == "TARGET" && order.Quantity == 1 && !order.Visible));
+O("STATUS=FLAT|EVIDENCE=POSITIONS_EMPTY", twoDays + 6);
+Check("single empty-position sample does not close a held trade", resumed.OpenTrade?.Id == originalId);
+O("STATUS=FLAT|EVIDENCE=CHART_EMPTY", twoDays + 7);
+O("STATUS=FLAT|EVIDENCE=POSITIONS_EMPTY", twoDays + 8);
+O("STATUS=FLAT|EVIDENCE=POSITIONS_EMPTY", twoDays + 9);
+O(overnight, twoDays + 5);
+var confirmedExit = resumedEvents.Single(e => e.Type == "EXIT");
+Check("genuine exit closes the continuous ID once without inventing fill or pnl",
+    resumed.OpenTrade is null && confirmedExit.TradeId == originalId && confirmedExit.Price is null
+    && confirmedExit.Pnl is null && !resumedEvents.Any(e => e.Type == "ENTRY"));
+Check("empty panel text is precise and can coexist with a working order",
+    InstrumentCatalog.ExplicitlyEmptyPositions(new[] { "tab | Positions (0)", "order | Sell 1 MNQ limit" })
+    && !InstrumentCatalog.ExplicitlyEmptyPositions(new[] { "tab | Positions (0)", "button | Close position" })
+    && !InstrumentCatalog.ExplicitlyEmptyPositions(new[] { "help | Show no open positions example" }));
+var working = new TradeLifecycle();
+const string pending = "STATUS=PENDING|SYMBOL=MNQ|SIDE=LONG|QTY=1|ENTRY=27019.50";
+working.Observe(R(pending, 0));
+working.Observe(R(pending, 1));
+working.Observe(R("STATUS=FLAT|EVIDENCE=CHART_EMPTY", 2));
+working.Observe(R("STATUS=FLAT|EVIDENCE=CHART_EMPTY", 3));
+Check("disappearing working entry does not establish cancellation", working.ConfirmedStatus == "PENDING");
+Check("unrelated order cancellation cannot clear the working entry",
+    working.WorkingCancellationCanonical("order | Sell 1 MNQZ2026 @ 27,019.50 Limit - Canceled") is null);
+var explicitCancel = working.WorkingCancellationCanonical("order | Buy 1 MNQZ2026 @ 27,019.50 Limit - Canceled");
+Check("matching explicit cancellation clears working entry without an executed trade",
+    explicitCancel is not null && working.Observe(ExecutionRead.Parse(explicitCancel, T(4))!).Count == 0
+    && working.Observe(ExecutionRead.Parse(explicitCancel, T(5))!).Single().Type == "ORDER_CANCELLED"
+    && working.OpenTrade is null);
 var now = t0;
 var outbox = new OutboxQueue(Path.Combine(tmp, "outbox"), () => now);
 outbox.Enqueue("a", "{\"n\":1}");
@@ -124,6 +223,35 @@ Check("ack removes", outbox.Count == 0);
 var reopened = new OutboxQueue(Path.Combine(tmp, "outbox"), () => now);
 reopened.Enqueue("c", "{}");
 Check("outbox survives restart", new OutboxQueue(Path.Combine(tmp, "outbox"), () => now).Count == 1);
+
+var journalOutbox = new OutboxQueue(Path.Combine(tmp, "journal-ack"), () => now);
+const string oldEvent = """{"id":"historical","at":"2026-11-30T15:00:00Z"}""";
+const string newEvent = """{"id":"new","at":"2026-12-02T15:00:00Z"}""";
+const string rejectedEvent = """{"id":"rejected","at":"2026-12-02T15:01:00Z"}""";
+var activation = DateTimeOffset.Parse("2026-12-02T00:00:00Z");
+journalOutbox.Enqueue("historical", oldEvent);
+journalOutbox.Enqueue("new", newEvent);
+journalOutbox.Enqueue("rejected", rejectedEvent);
+var eligible = journalOutbox.TakeDue(50, json => OutboxQueue.IsAtOrAfter(json, "at", activation));
+Check("historical items excluded from automatic delivery", eligible.Count == 2);
+Check("legacy or malformed success never removes evidence",
+    journalOutbox.AcknowledgeEvents(eligible, """{"ok":true,"accepted":["new"]}""") == 0
+    && journalOutbox.Count == 3);
+now = now.AddMinutes(6);
+eligible = journalOutbox.TakeDue(50, json => OutboxQueue.IsAtOrAfter(json, "at", activation));
+const string partialReceipt = """{"ok":true,"journalProtocol":2,"accepted":["new","unknown"]}""";
+Check("partial receipt removes only the explicitly acknowledged item",
+    journalOutbox.AcknowledgeEvents(eligible, partialReceipt) == 1 && journalOutbox.Count == 2);
+Check("repeated receipt is harmless", journalOutbox.AcknowledgeEvents(eligible, partialReceipt) == 1 && journalOutbox.Count == 2);
+now = now.AddMinutes(6);
+Check("interrupted delivery retains the rejected and historical evidence",
+    new OutboxQueue(Path.Combine(tmp, "journal-ack"), () => now).TakeDue(50)
+        .Select(item => item.Json).ToHashSet().SetEquals(new[] { oldEvent, rejectedEvent }));
+const string frameReceipt = """{"ok":true,"journalProtocol":2,"tradeId":"trade","capturedAt":"2026-12-02T15:00:00.123Z"}""";
+Check("frame receipt matches trade and capture time",
+    OutboxQueue.ConfirmsFrame(frameReceipt, "trade", DateTimeOffset.Parse("2026-12-02T15:00:00.1234567Z"))
+    && !OutboxQueue.ConfirmsFrame(frameReceipt, "other", DateTimeOffset.Parse("2026-12-02T15:00:00.123Z"))
+    && !OutboxQueue.ConfirmsFrame(frameReceipt, "trade", DateTimeOffset.Parse("2026-12-02T15:00:00.1229999Z")));
 
 // ---- Frame store ----
 var clock = t0.AddMinutes(60);

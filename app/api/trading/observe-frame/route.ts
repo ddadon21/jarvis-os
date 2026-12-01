@@ -1,4 +1,4 @@
-import { executionOcrDiagnostics, isRichExecutionRead, mergeVisualWithSemantic, inspectLocalOcrExecution, inspectSemanticExecution, fuseExecutionReads, mergeSemanticWithPrevious, normalizeFrameRead, normalizeDate, type FrameRead } from "../../../../lib/trading-frame";
+import { executionOcrDiagnostics, isRichExecutionRead, mergeVisualWithSemantic, inspectLocalOcrExecution, inspectSemanticExecution, fuseExecutionReads, mergeSemanticWithPrevious, normalizeFrameRead, normalizeDate, observerClosure, type FrameRead } from "../../../../lib/trading-frame";
 import { generateText } from "ai";
 import { after } from "next/server";
 import { getCache } from "../../../../lib/runtime-cache";
@@ -97,9 +97,11 @@ export async function POST(request: Request) {
 
   const explicitlyNoPositions = /\b(no (?:open )?positions|positions\s*\(0\))\b/i.test(semanticText ?? "");
   const localRead = semanticText ? inspectLocalOcrExecution(semanticText) : null;
+  if (localRead?.frame.positionId && !deviceAuthorized) localRead.frame.positionId = null;
   // Old clients emit FLAT merely because their parser missed a position row.
   // Absence of a recognized order is not proof that the account is flat.
-  const ocrExecution = localRead?.frame.positionStatus === "FLAT" && !explicitlyNoPositions ? null : localRead;
+  const cancelled = deviceAuthorized && localRead?.frame.flatEvidence === "ENTRY_ORDER_CANCELLED";
+  const ocrExecution = localRead?.frame.positionStatus === "FLAT" && !explicitlyNoPositions && !cancelled ? null : localRead;
   const accessibilityExecution = semanticText ? inspectSemanticExecution(semanticText, ocrExecution?.frame.symbol) : null;
   const semanticExecution = fuseExecutionReads(ocrExecution, accessibilityExecution);
 
@@ -109,15 +111,33 @@ export async function POST(request: Request) {
     await markObserverFrame(deviceId, bearer, body.observerVersion ?? null);
   }
 
-  const previous = await getTradingState();
+  let previous = await getTradingState();
   const observerVersion = typeof body.observerVersion === "string" ? body.observerVersion : "";
   // Observer 1.0+ syncs trades through its own journal (/api/trading/observer-events).
   const ingestOptions = { durableTrades: !journalingObserver(observerVersion) };
+  const closure = deviceAuthorized && semanticText ? observerClosure(semanticText, previous.observer?.positionId) : null;
+  if (closure && deviceAuthorized && Date.parse(closure.at) <= Date.parse(capturedAt)) {
+    const active = previous.observer;
+    if (active?.positionId === closure.id && active.positionDeviceId === deviceAuthorized.deviceId) {
+      const flat = normalizeFrameRead({ positionStatus: "FLAT", intentState: "NONE" });
+      const observation = mapFrameToObservation(flat, capturedAt, previous.openTrades.filter((trade) => trade.id === closure.id));
+      observation.observer = {
+        ...observation.observer,
+        observationSource: "SCREEN_OCR",
+        closedPositionId: closure.id, positionClosedAt: closure.at, positionDeviceId: deviceAuthorized.deviceId,
+        closureEvidence: closure.evidence,
+      };
+      if (observation.trades) observation.trades = observation.trades.map((trade) => ({ ...trade, closedAt: closure.at }));
+      previous = await ingestTradingObservation(observation, { durableTrades: false });
+      if (!localRead?.frame.positionId || localRead.frame.positionId === closure.id)
+        return Response.json({ ok: true, accepted: true, source: "desktop-closure", frame: flat, state: previous });
+    }
+  }
 
   if (
     ocrExecution?.frame.positionStatus === "FLAT" &&
-    (previous.observer?.status !== "OPEN" || explicitlyNoPositions) &&
-    !accessibilityExecution
+    (previous.observer?.status !== "OPEN" || (explicitlyNoPositions && !previous.observer.positionId)) &&
+    (!accessibilityExecution || cancelled)
   ) {
     const flatFrame = ocrExecution.frame;
     const state = await ingestTradingObservation(mapFrameToObservation(flatFrame, capturedAt, previous.openTrades), ingestOptions);
@@ -151,7 +171,7 @@ export async function POST(request: Request) {
     )
   ) {
     const frame = mergeSemanticWithPrevious(semanticExecution.frame, previous.observer, capturedAt);
-    const observation = mapFrameToObservation(frame, capturedAt, previous.openTrades);
+    const observation = mapFrameToObservation(frame, capturedAt, previous.openTrades, deviceAuthorized?.deviceId);
     const state = await ingestTradingObservation(observation, ingestOptions);
     console.info(
       ocrExecution?.frame.positionStatus === "PENDING" || ocrExecution?.frame.positionStatus === "OPEN"
@@ -207,7 +227,7 @@ export async function POST(request: Request) {
 
   if (frame) {
     const readAt = activeLocal ? capturedAt : vision!.capturedAt;
-    const observation = mapFrameToObservation(frame, readAt, previous.openTrades);
+    const observation = mapFrameToObservation(frame, readAt, previous.openTrades, deviceAuthorized?.deviceId);
     // Transport freshness and the time of the actual reading are independent.
     // Cached cloud facts retain their original screenshot timestamp in observer.
     observation.observedAt = capturedAt;
@@ -409,9 +429,11 @@ Rules:
   return parsed;
 }
 
-function mapFrameToObservation(frame: FrameRead, observedAt: string, previousOpenTrades: JournalTrade[]): TradingObservationInput {
+function mapFrameToObservation(frame: FrameRead, observedAt: string, previousOpenTrades: JournalTrade[], deviceId?: string): TradingObservationInput {
+  const source = frame.observationSource ?? "CLOUD_VISION";
   const matchingOpen = previousOpenTrades.find((trade) =>
-    frame.symbol && trade.symbol.toUpperCase() === frame.symbol.toUpperCase() && (!frame.side || trade.side === frame.side),
+    frame.positionId ? trade.id === frame.positionId
+      : frame.symbol && trade.symbol.toUpperCase() === frame.symbol.toUpperCase() && (!frame.side || trade.side === frame.side),
   );
   const closingTrade = matchingOpen ?? (previousOpenTrades.length === 1 ? previousOpenTrades[0] : undefined);
 
@@ -419,7 +441,7 @@ function mapFrameToObservation(frame: FrameRead, observedAt: string, previousOpe
 
   if (frame.positionStatus === "OPEN" && frame.symbol && frame.side && (frame.quantity ?? 0) > 0) {
     trades.push({
-      id: matchingOpen?.id ?? `screen:${frame.symbol}:${frame.side}:${observedAt}`,
+      id: frame.positionId ?? matchingOpen?.id ?? `screen:${frame.symbol}:${frame.side}:${observedAt}`,
       externalId: null,
       symbol: frame.symbol,
       side: frame.side,
@@ -428,7 +450,7 @@ function mapFrameToObservation(frame: FrameRead, observedAt: string, previousOpe
       entryPrice: frame.entryPrice,
       stopPrice: frame.stopPrice,
       targetPrice: frame.targetPrice,
-      openedAt: matchingOpen?.openedAt ?? observedAt,
+      openedAt: frame.positionOpenedAt ?? matchingOpen?.openedAt ?? observedAt,
       source: "TradingView Desktop / Tradovate",
       notes: frame.note,
     });
@@ -437,9 +459,9 @@ function mapFrameToObservation(frame: FrameRead, observedAt: string, previousOpe
       ...closingTrade,
       status: "CLOSED",
       quantity: 0,
-      exitPrice: frame.currentPrice,
+      exitPrice: null,
       closedAt: observedAt,
-      realizedPnl: frame.tradeRealizedPnl,
+      realizedPnl: null,
       source: "TradingView Desktop / Tradovate",
       notes: frame.note,
     });
@@ -460,6 +482,24 @@ function mapFrameToObservation(frame: FrameRead, observedAt: string, previousOpe
       riskUsd: frame.riskUsd ?? null,
       rewardUsd: frame.rewardUsd ?? null,
       openPnl: frame.openPnl,
+      currentPriceAt: frame.currentPriceAt === undefined && frame.currentPrice != null ? observedAt : frame.currentPriceAt,
+      currentPriceSource: frame.currentPriceSource ?? source,
+      openPnlAt: frame.openPnlAt === undefined && frame.openPnl != null ? observedAt : frame.openPnlAt,
+      openPnlSource: frame.openPnlSource ?? source,
+      positionObservedAt: frame.positionObservedAt ?? observedAt,
+      positionHeld: frame.positionHeld,
+      positionId: frame.positionId,
+      positionOpenedAt: frame.positionOpenedAt,
+      positionContract: frame.positionContract,
+      positionDeviceId: frame.positionId ? deviceId : undefined,
+      protectiveOrders: frame.protectiveOrders,
+      observationSource: source,
+      initialStop: frame.initialStop,
+      initialTarget: frame.initialTarget,
+      initialTargets: frame.initialTargets,
+      initialEntry: frame.initialEntry,
+      initialQuantity: frame.initialQuantity,
+      targets: frame.targets,
       confidence: frame.confidence,
       observedAt,
       evidence: frame.evidence,
@@ -473,7 +513,6 @@ function mapFrameToObservation(frame: FrameRead, observedAt: string, previousOpe
     accountLabel: cachedTradingRules().accountLabel,
     balance: frame.balance,
     equity: frame.equity,
-    openPnl: frame.openPnl ?? 0,
     trades,
     observedAt,
   };

@@ -48,7 +48,7 @@ function points(t: AnalyticsTrade, price: number | null) {
 function rOf(t: AnalyticsTrade, price: number | null) {
   const pts = points(t, price);
   if (pts == null || t.initial_stop == null || t.entry_price == null) return null;
-  const risk = Math.abs(t.entry_price - t.initial_stop);
+  const risk = t.side === "LONG" ? t.entry_price - t.initial_stop : t.initial_stop - t.entry_price;
   return risk > 0 ? pts / risk : null;
 }
 

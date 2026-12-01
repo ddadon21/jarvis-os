@@ -168,10 +168,14 @@ internal sealed class ObserverHud : Form
         };
         var active = ObserverPhases.IsActive(phase) && read is not null && read.Status != "FLAT";
         string V(object? value) => active && value is not null ? Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)! : "—";
+        var priceAge = read?.CurrentAt is DateTime priceAt ? now - priceAt : (TimeSpan?)null;
+        var market = V(read?.Current);
+        if (active && read?.Current is not null && (priceAge is null || priceAge.Value.TotalSeconds >= 5))
+            market += priceAge is TimeSpan elapsed ? $" (stale {elapsed.TotalSeconds:0}s)" : " (time unknown)";
         _fields.Text =
             $"SYMBOL {V(read?.Symbol),-9} DIR   {V(read?.Side)}\n" +
             $"QTY    {V(read?.Quantity),-9} TYPE  {V(read?.OrderType)}\n" +
-            $"ENTRY  {V(read?.Entry),-9} NOW   {V(read?.Current)}\n" +
+            $"ENTRY  {V(read?.Entry),-9} NOW   {market}\n" +
             $"STOP   {V(read?.Stop),-9} TGT   {V(read?.Target)}";
         var filled = read is null ? 0 : new object?[] { read.Symbol, read.Side, read.Quantity, read.OrderType ?? (read.Status == "OPEN" ? "" : null), read.Entry, read.Current, read.Stop, read.Target }.Count(v => v is not null);
         var age = read is null ? "no read yet" : $"{Math.Max(0, (now - read.At).TotalSeconds):0.0}s ago";

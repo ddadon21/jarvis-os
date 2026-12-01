@@ -39,7 +39,7 @@ internal sealed class OutboxQueue
     }
 
     /// <summary>Oldest items that are due for (re)delivery.</summary>
-    public List<(string File, string Json)> TakeDue(int max)
+    public List<(string File, string Json)> TakeDue(int max, Func<string, bool>? eligible = null)
     {
         lock (_gate)
         {
@@ -48,12 +48,89 @@ internal sealed class OutboxQueue
             foreach (var file in Directory.GetFiles(_dir, "*.json").OrderBy(f => f, StringComparer.Ordinal))
             {
                 if (_backoff.TryGetValue(file, out var state) && state.NextAt > now) continue;
-                try { result.Add((file, File.ReadAllText(file))); } catch { }
+                try
+                {
+                    var json = File.ReadAllText(file);
+                    if (eligible is null || eligible(json)) result.Add((file, json));
+                }
+                catch (IOException) { }
                 if (result.Count >= max) break;
             }
             return result;
         }
     }
+
+    public static bool IsAtOrAfter(string json, string timestampField, DateTimeOffset cutoff)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty(timestampField, out var timestamp)
+                && timestamp.ValueKind == JsonValueKind.String
+                && timestamp.TryGetDateTimeOffset(out var at)
+                && at >= cutoff;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    public int AcknowledgeEvents(IReadOnlyList<(string File, string Json)> batch, string response)
+    {
+        var accepted = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            using var doc = JsonDocument.Parse(response);
+            var root = doc.RootElement;
+            if (IsJournalReceipt(root)
+                && root.TryGetProperty("accepted", out var ids) && ids.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var id in ids.EnumerateArray())
+                    if (id.ValueKind == JsonValueKind.String && id.GetString() is string value) accepted.Add(value);
+            }
+        }
+        catch (JsonException) { }
+
+        var confirmed = new List<string>();
+        var pending = new List<string>();
+        foreach (var item in batch)
+        {
+            var matched = false;
+            try
+            {
+                using var doc = JsonDocument.Parse(item.Json);
+                matched = doc.RootElement.ValueKind == JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+                    && id.GetString() is string value && accepted.Contains(value);
+            }
+            catch (JsonException) { }
+            (matched ? confirmed : pending).Add(item.File);
+        }
+        Ack(confirmed);
+        Fail(pending);
+        return confirmed.Count;
+    }
+
+    public static bool ConfirmsFrame(string response, string tradeId, DateTimeOffset capturedAt)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(response);
+            var root = doc.RootElement;
+            return IsJournalReceipt(root)
+                && root.TryGetProperty("tradeId", out var id) && id.ValueKind == JsonValueKind.String
+                && id.GetString() == tradeId
+                && root.TryGetProperty("capturedAt", out var at) && at.ValueKind == JsonValueKind.String
+                && at.TryGetDateTimeOffset(out var acknowledgedAt)
+                && acknowledgedAt.ToUnixTimeMilliseconds() == capturedAt.ToUnixTimeMilliseconds();
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private static bool IsJournalReceipt(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object
+        && root.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True
+        && root.TryGetProperty("journalProtocol", out var protocol) && protocol.ValueKind == JsonValueKind.Number
+        && protocol.TryGetInt32(out var version) && version == 2;
 
     public void Ack(IEnumerable<string> files)
     {

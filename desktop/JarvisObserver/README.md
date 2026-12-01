@@ -1,3 +1,11 @@
+## Local lifecycle checkpoints
+
+The Windows Observer persists its open trade ID, management evidence and pending journal writes in `journal/lifecycle.json`. JARVIS stores its desktop lifecycle mirror in `server-lifecycle.json`. These files are runtime evidence and should be included in private backups. Stage 01 review remains the boundary for authoritative trade records.
+
+For a PC that can show more than one broker account, configure `positionAccountMarker` with the exact accessible label for the intended account before enabling the new build. A single installation without a marker assumes one broker account. A scope change requires explicit journal reconciliation. Chart disappearance leaves a held position open. Matching account-panel evidence can confirm closure without supplying a verified fill, execution reason or realized P&L.
+
+Protective-order IDs shown in raw journal evidence are local observation IDs. A missing marker is recorded as unobserved. Broker order identities and execution details require independent records.
+
 # JARVIS Local Agent 1.1.8
 
 ## Dollar risk and reward (1.1.8)

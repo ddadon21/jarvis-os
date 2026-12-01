@@ -31,12 +31,12 @@ test('unsubmitted draft with a Cancel control stays preparing', () => {
   assert.equal(frame.quantity, 10);
   assert.equal(frame.entryPrice, 29733.75);
 });
-test('partial quantity and moved stop replace old richer facts', () => {
+test('new position fields do not repopulate a missing target from a prior read', () => {
   const old = prior(draft({ positionStatus: 'OPEN', intentState: 'POSITION_OPEN' }));
   const frame = mergeSemanticWithPrevious(draft({ positionStatus: 'OPEN', intentState: 'POSITION_OPEN', quantity: 4, stopPrice: 29720, targetPrice: null }), old, '2026-09-20T20:00:01Z');
   assert.equal(frame.quantity, 4);
   assert.equal(frame.stopPrice, 29720);
-  assert.equal(frame.targetPrice, 29948.75);
+  assert.equal(frame.targetPrice, null);
 });
 test('temporary missing draft detail can use the same fresh draft', () => {
   const frame = mergeSemanticWithPrevious(draft({ targetPrice: null, currentPrice: null }), prior(draft()), '2026-09-20T20:00:01Z');

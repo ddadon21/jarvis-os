@@ -20,3 +20,9 @@ test('R multiples, excursions and give-back', () => {
   assert.deepEqual(s.byHour.map((h) => h.hour), [9, 11]);
 });
 function round(v) { return Math.round(v * 100) / 100; }
+
+test('a stop at or beyond breakeven cannot manufacture initial risk', () => {
+  assert.equal(tradeStats([t({ initial_stop: 100 })]).avgR, null);
+  assert.equal(tradeStats([t({ initial_stop: 102 })]).avgR, null);
+  assert.equal(tradeStats([t({ side: 'SHORT', initial_stop: 98 })]).avgR, null);
+});

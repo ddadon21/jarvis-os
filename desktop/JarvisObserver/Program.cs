@@ -52,7 +52,10 @@ internal sealed class ObserverContext : ApplicationContext
     private readonly CommandLedger _ledger;
     private readonly object _journalGate = new();
     private readonly List<JournalEvent> _currentTradeEvents = new();
-    private readonly List<PendingBundle> _pendingBundles = new();
+    private readonly List<JournalBundle> _pendingBundles = new();
+    private readonly List<JournalEvent> _pendingJournalWrites = new();
+    private bool _lifecycleReady = true;
+    private DateTime _latestEmptyPanelAt;
     private volatile bool _localPaused;
     private int _syncBusy;
     private DateTime _lastCleanupUtc = DateTime.MinValue;
@@ -64,8 +67,6 @@ internal sealed class ObserverContext : ApplicationContext
     private ObserverHud? _hud;
     private DateTime _lastDiagnosticsSavedUtc = DateTime.MinValue;
     private DateTime _lastDiagnosticsUploadUtc = DateTime.MinValue;
-
-    private sealed record PendingBundle(JournalTrade Trade, List<JournalEvent> Events, DateTime DueAt);
 
     /// <summary>Local recording never depends on the cloud link unless the owner chose FOLLOW_CLOUD.</summary>
     private bool RecordingActive => !_localPaused && (!string.Equals(_config.LocalRecordingMode, "FOLLOW_CLOUD", StringComparison.OrdinalIgnoreCase) || !_paused);
@@ -127,9 +128,11 @@ internal sealed class ObserverContext : ApplicationContext
         SaveConfig();
         _frames = new FrameStore(_root) { RollingMinutes = _config.RollingMinutes, RetentionDays = _config.RetentionDays };
         _journal = new TradeJournalStore(_root);
-        _lifecycle = new TradeLifecycle { DevicePrefix = "obs-" + _config.InstallId };
+        var scope = _config.InstallId + ":" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_config.PositionAccountMarker?.Trim() ?? "")));
+        _lifecycle = new TradeLifecycle { DevicePrefix = "obs-" + _config.InstallId, Scope = scope };
         _eventOutbox = new OutboxQueue(Path.Combine(_root, "outbox", "events"));
         _frameOutbox = new OutboxQueue(Path.Combine(_root, "outbox", "frames"));
+        RestoreJournalCheckpoint();
         _ledger = new CommandLedger(Path.Combine(_root, "command-ledger.json"));
 
         var menu = new ContextMenuStrip();
@@ -256,6 +259,40 @@ internal sealed class ObserverContext : ApplicationContext
                 Interlocked.Exchange(ref _semanticChangedPending, 1);
                 SaveSemanticSnapshot(semantic, now, hash);
             }
+            if (InstrumentCatalog.ExplicitlyEmptyPositions(semantic.Split('\n')) && MatchesPositionAccount(semantic))
+            {
+                bool hasOpen;
+                lock (_journalGate)
+                {
+                    _latestEmptyPanelAt = now;
+                    hasOpen = _lifecycle.OpenTrade is not null;
+                }
+                if (hasOpen) ObserveExecution("JARVIS_OCR_EXECUTION|STATUS=FLAT|EVIDENCE=POSITIONS_EMPTY", now, 0, null);
+            }
+            else
+            {
+                lock (_journalGate)
+                {
+                    _latestEmptyPanelAt = DateTime.MinValue;
+                    _lifecycle.BreakEmptyEvidence();
+                }
+            }
+            string? cancellation;
+            lock (_journalGate) cancellation = MatchesPositionAccount(semantic) ? _lifecycle.WorkingCancellationCanonical(semantic) : null;
+            if (cancellation is not null)
+            {
+                ObserveExecution(cancellation, now, 0, null);
+                bool confirmed;
+                lock (_journalGate) confirmed = _lifecycle.ConfirmedStatus == "FLAT";
+                if (confirmed)
+                {
+                    lock (_semanticGate)
+                    {
+                        _latestOcrText = cancellation;
+                        _latestOcrAt = now;
+                    }
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -270,7 +307,7 @@ internal sealed class ObserverContext : ApplicationContext
     }
 
     /// <summary>OCR runs on a clone of the frame TickAsync already captured (one capture per cycle).</summary>
-    private async Task RunOcrAsync(Bitmap frame, IntPtr target)
+    private async Task RunOcrAsync(Bitmap frame, IntPtr target, DateTime capturedAt)
     {
         try
         {
@@ -281,8 +318,12 @@ internal sealed class ObserverContext : ApplicationContext
             var watch = Stopwatch.StartNew();
             var ocr = await _executionOcr.ReadAsync(frame, pointer, titleSymbol);
             var readMs = watch.Elapsed.TotalMilliseconds;
-            if (string.IsNullOrWhiteSpace(ocr)) return;
-            var readAt = DateTime.UtcNow;
+            if (string.IsNullOrWhiteSpace(ocr))
+            {
+                ObserveExecution("", capturedAt, readMs, titleSymbol);
+                return;
+            }
+            var readAt = capturedAt;
 
             // Journal first, so a held position can replace a misread before it is published.
             ObserveExecution(ocr, readAt, readMs, titleSymbol);
@@ -349,13 +390,20 @@ internal sealed class ObserverContext : ApplicationContext
     private void ObserveExecution(string ocr, DateTime at, double readMs, string? titleSymbol)
     {
         var read = ExecutionRead.Parse(ocr, at);
+        bool scoped;
+        lock (_semanticGate)
+            scoped = string.IsNullOrWhiteSpace(_config.PositionAccountMarker)
+                || (Math.Abs((at - _latestSemanticAt).TotalSeconds) <= 3 && MatchesPositionAccount(_latestSemanticText));
         List<JournalEvent> events;
         PhaseTransition? transition;
         lock (_journalGate)
         {
+            if (!_lifecycleReady) return;
+            if (!scoped || (read?.Status == "OPEN" && at - _latestEmptyPanelAt <= TimeSpan.FromSeconds(3))) read = null;
             _diagnostics.RecordRead(read, readMs, titleSymbol, at);
             if (read is null)
             {
+                _lifecycle.Unavailable();
                 transition = _phase.Tick(_lifecycle.ConfirmedStatus, at);
                 if (transition is not null) RecordPhase(transition);
                 _hud?.Render(_phase.Phase, _lifecycle.Display(_phase.LastRead, at), at, _lifecycle.UncertainReads);
@@ -381,21 +429,64 @@ internal sealed class ObserverContext : ApplicationContext
                 if (item.Type == "EXIT" && _lifecycle.LastClosedTrade is { } closed)
                 {
                     var tradeEvents = _currentTradeEvents.Where(e => e.TradeId == null || e.TradeId == closed.Id).ToList();
-                    _pendingBundles.Add(new PendingBundle(closed, tradeEvents, item.At.AddMinutes(5)));
-                    _journal.SaveTrade(closed);
+                    _pendingBundles.Add(new JournalBundle(closed, tradeEvents, item.At.AddMinutes(5)));
                     _currentTradeEvents.Clear();
                 }
             }
+            if (events.Count > 0)
+            {
+                _pendingJournalWrites.AddRange(events);
+                SaveJournalCheckpoint();
+                FlushJournalWrites();
+            }
         }
         if (events.Count == 0) return;
-        _journal.Append(events);
         foreach (var item in events)
         {
-            _eventOutbox.Enqueue(item.Id, JsonSerializer.Serialize(item, TradeJournalStore.Json));
             Log(new { type = "journal." + item.Type.ToLowerInvariant(), at = item.At, tradeId = item.TradeId, item.Symbol, item.Side, item.Quantity, item.Price, item.StopPrice, item.TargetPrice });
         }
         if (events.Any(e => e.Type == "ENTRY"))
             _tray.ShowBalloonTip(1800, "JARVIS TRADE JOURNAL", "Entry recorded. The setup before it is being kept.", ToolTipIcon.Info);
+    }
+
+    private bool MatchesPositionAccount(string? text) => string.IsNullOrWhiteSpace(_config.PositionAccountMarker)
+        || (text?.Split(new[] { '|', '\n', '\r' }).Any(field =>
+            string.Equals(field.Trim(), _config.PositionAccountMarker.Trim(), StringComparison.OrdinalIgnoreCase)) ?? false);
+
+    private void SaveJournalCheckpoint() =>
+        _journal.SaveCheckpoint(new JournalCheckpoint(_lifecycle.Checkpoint(), _currentTradeEvents, _pendingJournalWrites, _pendingBundles));
+
+    private void FlushJournalWrites()
+    {
+        if (_pendingJournalWrites.Count == 0) return;
+        _journal.Append(_pendingJournalWrites);
+        foreach (var bundle in _pendingBundles.Where(bundle => _pendingJournalWrites.Any(item => item.Type == "EXIT" && item.TradeId == bundle.Trade.Id)))
+            _journal.SaveTrade(bundle.Trade);
+        foreach (var item in _pendingJournalWrites)
+            _eventOutbox.Enqueue(item.Id, JsonSerializer.Serialize(item, TradeJournalStore.Json));
+        _pendingJournalWrites.Clear();
+        SaveJournalCheckpoint();
+    }
+
+    private void RestoreJournalCheckpoint()
+    {
+        try
+        {
+            if (_journal.LoadCheckpoint() is not { } checkpoint) return;
+            if (!_lifecycle.Restore(checkpoint.Lifecycle)) throw new IOException("Lifecycle account scope changed.");
+            _currentTradeEvents.AddRange(checkpoint.CurrentEvents);
+            _pendingJournalWrites.AddRange(checkpoint.PendingWrites);
+            _pendingBundles.AddRange(checkpoint.Bundles);
+            if (_lifecycle.OpenTrade is { } open) _phase.RestoreOpen(open.OpenedAt);
+            else if (checkpoint.Lifecycle.ConfirmedRead is { } order)
+                _phase.Update(order, _lifecycle.ConfirmedStatus, DateTime.UtcNow);
+            FlushJournalWrites();
+        }
+        catch (Exception ex)
+        {
+            _lifecycleReady = false;
+            LogRateLimited("journal.checkpoint.recovery_failed:" + ex.GetType().Name, TimeSpan.FromMinutes(1));
+        }
     }
 
     private DateTime _lastOcrSnapshotUtc = DateTime.MinValue;
@@ -547,7 +638,7 @@ internal sealed class ObserverContext : ApplicationContext
             {
                 _lastOcrStartUtc = now;
                 var clone = (Bitmap)frame.Clone();
-                _ = Task.Run(() => RunOcrAsync(clone, target));
+                _ = Task.Run(() => RunOcrAsync(clone, target, now));
             }
 
             var signature = BuildSignature(frame);
@@ -626,14 +717,24 @@ internal sealed class ObserverContext : ApplicationContext
 
     private string? GetSemanticForUpload(DateTime now)
     {
+        string? held;
+        string? closure;
+        lock (_journalGate)
+        {
+            held = _lifecycleReady ? _lifecycle.HeldCanonical(now) : null;
+            closure = _lifecycleReady ? _lifecycle.ClosureCanonical() : null;
+        }
         lock (_semanticGate)
         {
             var parts = new List<string>();
+            if (closure is not null) parts.Add(closure);
+            if (held is not null) parts.Add(held);
             // Fresh accessibility values come before verbose OCR coordinates. Previously
             // OCR plus a retained copy could consume the entire upload budget, truncating
             // the exact Buy/qty/type/price values at the end of the payload.
             var ocrFresh = now - _latestOcrAt <= TimeSpan.FromSeconds(4);
-            if (ocrFresh && !string.IsNullOrWhiteSpace(_latestOcrText))
+            if (held is null && ocrFresh && !string.IsNullOrWhiteSpace(_latestOcrText)
+                && (closure is null || !_latestOcrText.Contains("STATUS=OPEN", StringComparison.Ordinal)))
                 parts.AddRange(_latestOcrText.Split('\n').Where(line => line.StartsWith("JARVIS_OCR_EXECUTION|")));
             if (now - _latestSemanticAt <= TimeSpan.FromSeconds(4) && !string.IsNullOrWhiteSpace(_latestSemanticText))
                 parts.Add(_latestSemanticText);
@@ -1275,7 +1376,7 @@ internal sealed class ObserverContext : ApplicationContext
         return false;
     }
 
-    private async Task<HttpResponseMessage?> PostDeviceJsonAsync(string path, string json, TimeSpan timeout)
+    private async Task<HttpResponseMessage?> PostDeviceJsonAsync(string path, string json, TimeSpan timeout, bool journalProtocol = false)
     {
         if (string.IsNullOrWhiteSpace(_config.ServerUrl) || string.IsNullOrWhiteSpace(_config.DeviceId) || string.IsNullOrWhiteSpace(_config.DeviceToken)) return null;
         try
@@ -1286,6 +1387,7 @@ internal sealed class ObserverContext : ApplicationContext
             req.Headers.Add("x-jarvis-device-id", _config.DeviceId);
             req.Headers.Add("x-jarvis-observer-version", ObserverInfo.Version);
             req.Headers.Add("x-jarvis-capabilities", string.Join(",", _agentCapabilities));
+            if (journalProtocol) req.Headers.Add("x-jarvis-journal-protocol", "2");
             req.Content = new StringContent(json, Encoding.UTF8, "application/json");
             using var cts = new CancellationTokenSource(timeout);
             return await _http.SendAsync(req, cts.Token);
@@ -1307,12 +1409,16 @@ internal sealed class ObserverContext : ApplicationContext
         try
         {
             var now = DateTime.UtcNow;
-            List<PendingBundle> due;
+            List<JournalBundle> due;
             DateTime? pin = null;
             lock (_journalGate)
             {
-                due = _pendingBundles.Where(b => b.DueAt <= now).ToList();
-                _pendingBundles.RemoveAll(b => b.DueAt <= now);
+                if (_lifecycleReady && _pendingJournalWrites.Count > 0)
+                {
+                    SaveJournalCheckpoint();
+                    FlushJournalWrites();
+                }
+                due = _lifecycleReady ? _pendingBundles.Where(b => b.DueAt <= now).ToList() : new();
                 var open = _lifecycle.OpenTrade;
                 var start = open is not null ? (open.PreparedAt ?? open.OpenedAt) : _lifecycle.StagedSince;
                 if (start is DateTime s) pin = s.AddMinutes(-15);
@@ -1343,6 +1449,11 @@ internal sealed class ObserverContext : ApplicationContext
                         _frameOutbox.Enqueue(trade.Id + "_" + Path.GetFileNameWithoutExtension(keyFrame), JsonSerializer.Serialize(new { tradeId = trade.Id, capturedAt = at, path = keyFrame }));
                     }
                     WriteTradeNote(trade, bundle.Events, result.Folder);
+                    lock (_journalGate)
+                    {
+                        _pendingBundles.Remove(bundle);
+                        SaveJournalCheckpoint();
+                    }
                     Log(new { type = "journal.trade_bundled", at = now, tradeId = trade.Id, folder = result.Folder, keyFrames = result.KeyFrames.Count });
                 }
                 catch (Exception ex)
@@ -1357,32 +1468,34 @@ internal sealed class ObserverContext : ApplicationContext
                 _frames.Cleanup();
             }
 
-            if (string.IsNullOrWhiteSpace(_config.DeviceId) || string.IsNullOrWhiteSpace(_config.DeviceToken)) return;
+            if (_config.JournalSyncFrom is not DateTimeOffset cutoff
+                || string.IsNullOrWhiteSpace(_config.DeviceId) || string.IsNullOrWhiteSpace(_config.DeviceToken))
+            {
+                await DiagnosticsTickAsync(now);
+                return;
+            }
 
-            var batch = _eventOutbox.TakeDue(50);
+            var batch = _eventOutbox.TakeDue(50, json => OutboxQueue.IsAtOrAfter(json, "at", cutoff));
             if (batch.Count > 0)
             {
                 var json = "{\"events\":[" + string.Join(",", batch.Select(item => item.Json)) + "]}";
-                using var response = await PostDeviceJsonAsync("/api/trading/observer-events", json, TimeSpan.FromSeconds(20));
+                using var response = await PostDeviceJsonAsync("/api/trading/observer-events", json, TimeSpan.FromSeconds(20), journalProtocol: true);
                 if (response is not null && response.IsSuccessStatusCode)
                 {
-                    _eventOutbox.Ack(batch.Select(item => item.File));
-                }
-                else if (response is not null && (int)response.StatusCode == 400)
-                {
-                    // Invalid payload will never succeed; keep a copy locally (journal) and drop it from the queue.
-                    Log(new { type = "journal.sync_rejected", at = now, count = batch.Count });
-                    _eventOutbox.Ack(batch.Select(item => item.File));
+                    var accepted = _eventOutbox.AcknowledgeEvents(batch, await response.Content.ReadAsStringAsync());
+                    if (accepted != batch.Count)
+                        LogRateLimited($"journal.partial_ack:{accepted}/{batch.Count}", TimeSpan.FromMinutes(1));
                 }
                 else
                 {
                     _eventOutbox.Fail(batch.Select(item => item.File));
+                    LogRateLimited($"journal.sync_failed:{(int?)response?.StatusCode ?? 0}", TimeSpan.FromMinutes(1));
                 }
             }
 
             if (!_paused)
             {
-                foreach (var item in _frameOutbox.TakeDue(3))
+                foreach (var item in _frameOutbox.TakeDue(3, json => OutboxQueue.IsAtOrAfter(json, "capturedAt", cutoff)))
                 {
                     try
                     {
@@ -1390,17 +1503,22 @@ internal sealed class ObserverContext : ApplicationContext
                         var path = doc.RootElement.GetProperty("path").GetString();
                         if (path is null || !File.Exists(path))
                         {
-                            _frameOutbox.Ack(new[] { item.File });
+                            _frameOutbox.Fail(new[] { item.File });
                             continue;
                         }
+                        var tradeId = doc.RootElement.GetProperty("tradeId").GetString()
+                            ?? throw new JsonException("Missing frame trade ID.");
+                        var capturedAt = doc.RootElement.GetProperty("capturedAt").GetDateTimeOffset();
                         var body = JsonSerializer.Serialize(new
                         {
-                            tradeId = doc.RootElement.GetProperty("tradeId").GetString(),
-                            capturedAt = doc.RootElement.GetProperty("capturedAt").GetDateTime(),
+                            tradeId,
+                            capturedAt,
                             imageBase64 = Convert.ToBase64String(File.ReadAllBytes(path)),
                         });
-                        using var response = await PostDeviceJsonAsync("/api/trading/observer-frames", body, TimeSpan.FromSeconds(30));
-                        if (response is not null && (response.IsSuccessStatusCode || (int)response.StatusCode == 400)) _frameOutbox.Ack(new[] { item.File });
+                        using var response = await PostDeviceJsonAsync("/api/trading/observer-frames", body, TimeSpan.FromSeconds(30), journalProtocol: true);
+                        if (response is not null && response.IsSuccessStatusCode
+                            && OutboxQueue.ConfirmsFrame(await response.Content.ReadAsStringAsync(), tradeId, capturedAt))
+                            _frameOutbox.Ack(new[] { item.File });
                         else _frameOutbox.Fail(new[] { item.File });
                     }
                     catch
@@ -2587,6 +2705,12 @@ internal sealed class ObserverContext : ApplicationContext
 
 internal sealed class ObserverConfig
 {
+    [JsonPropertyName("positionAccountMarker")]
+    public string? PositionAccountMarker { get; set; }
+
+    [JsonPropertyName("journalSyncFrom")]
+    public DateTimeOffset? JournalSyncFrom { get; set; }
+
     [JsonPropertyName("serverUrl")]
     public string? ServerUrl { get; set; } = "http://localhost:3000";
 

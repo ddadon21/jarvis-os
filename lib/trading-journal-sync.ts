@@ -4,7 +4,7 @@ import { estimatePnl, sessionDay } from "./trading-session";
 export type ObserverJournalEvent = {
   id: string;
   tradeId: string | null;
-  type: "PREPARING" | "ORDER_WORKING" | "ORDER_CANCELLED" | "ENTRY" | "STOP_MOVED" | "TARGET_MOVED" | "SIZE_CHANGED" | "EXIT";
+  type: "PREPARING" | "ORDER_WORKING" | "ORDER_CANCELLED" | "ENTRY" | "STOP_MOVED" | "TARGET_MOVED" | "SIZE_CHANGED" | "PROTECTIVE_ORDERS" | "EXIT";
   at: string;
   symbol: string | null;
   side: "LONG" | "SHORT" | null;
@@ -17,7 +17,12 @@ export type ObserverJournalEvent = {
   payload?: Record<string, unknown>;
 };
 
-const TYPES = new Set(["PREPARING", "ORDER_WORKING", "ORDER_CANCELLED", "ENTRY", "STOP_MOVED", "TARGET_MOVED", "SIZE_CHANGED", "EXIT"]);
+const TYPES = new Set(["PREPARING", "ORDER_WORKING", "ORDER_CANCELLED", "ENTRY", "STOP_MOVED", "TARGET_MOVED", "SIZE_CHANGED", "PROTECTIVE_ORDERS", "EXIT"]);
+
+export function observerJournalCutoff(request: Request, configured: string | undefined): number | null {
+  const cutoff = Date.parse(configured ?? "");
+  return request.headers.get("x-jarvis-journal-protocol") === "2" && Number.isFinite(cutoff) ? cutoff : null;
+}
 
 function num(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -35,7 +40,7 @@ export function normalizeJournalEvent(input: unknown): ObserverJournalEvent | nu
   const id = str(raw.id, 200);
   const type = str(raw.type, 40);
   const at = date(raw.at);
-  if (!id || !type || !TYPES.has(type) || !at) return null;
+  if (!id || id !== raw.id || !type || !TYPES.has(type) || !at) return null;
   const side = raw.side === "LONG" || raw.side === "SHORT" ? raw.side : null;
   return {
     id,

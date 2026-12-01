@@ -1,10 +1,15 @@
 import { getCache } from "./runtime-cache";
 import { appendRuntimeEvent, createRuntimeEvent } from "./jarvis-runtime";
 import { notifySoon } from "./notify";
-import { estimatePnl, pointValue, sessionDay } from "./trading-session";
+import {
+  confirmPositionSize, contractQuantity, estimatePnl, executionPrice, latestObservedMetric, positionFinancials, sessionDay,
+  type ExecutionTarget, type ObservationSource, type ObservedMetric, type SizeCandidate,
+} from "./trading-session";
 import { cachedTradingRules, getTradingRules } from "./trading-rules";
 import { persistTradingTransition } from "./trading-store";
 import { gateOpenRead, nextFilledAt, type OpenCandidate } from "./trading-phase";
+import { readTradingCheckpoint, writeTradingCheckpoint } from "./trading-checkpoint";
+import type { ScreenProtectiveOrder } from "./trading-frame";
 
 export type TradingConnectionState = "DISCONNECTED" | "CONNECTING" | "OBSERVING" | "DEGRADED";
 export type TradingStage = "PASS CURRENT ACCOUNT" | "FIRST PAYOUT" | "REPEAT PAYOUTS" | "SCALE FUNDED CAPITAL";
@@ -37,6 +42,7 @@ export type TradingGuardrailState = {
   plannedReward?: number | null;
   /** CHART: read from TradingView's bracket chips. ESTIMATED: computed from prices and point value. */
   plannedRiskSource?: "CHART" | "ESTIMATED" | null;
+  financials?: ReturnType<typeof positionFinancials>;
   activeAlert: TradingRuleAlert | null;
   eventsToday: TradingRuleAlert[];
 };
@@ -62,6 +68,28 @@ export type TradingObserverState = {
   orderTicketVisible?: boolean;
   readingIssue?: string | null;
   detailsObservedAt?: string | null;
+  positionObservedAt?: string | null;
+  positionHeld?: boolean;
+  positionId?: string | null;
+  positionOpenedAt?: string | null;
+  positionDeviceId?: string | null;
+  positionContract?: string | null;
+  closedPositionId?: string | null;
+  positionClosedAt?: string | null;
+  closureEvidence?: string | null;
+  protectiveOrders?: ScreenProtectiveOrder[];
+  observationSource?: ObservationSource;
+  currentPriceAt?: string | null;
+  currentPriceSource?: ObservationSource;
+  openPnlAt?: string | null;
+  openPnlSource?: ObservationSource;
+  initialStop?: number | null;
+  initialTarget?: number | null;
+  initialTargets?: ExecutionTarget[] | null;
+  initialEntry?: number | null;
+  initialQuantity?: number | null;
+  targets?: ExecutionTarget[] | null;
+  sizeCandidate?: SizeCandidate | null;
   /** When the current position first became visible (drives the short ORDER_FILLED phase). */
   filledAt?: string | null;
   /** A single OPEN read awaiting confirmation; it is not shown as a fill until confirmed. */
@@ -175,10 +203,11 @@ fallback.__jarvisTradingRuntime = fallbackStore;
 async function readState(): Promise<TradingRuntimeState | null> {
   try {
     const value = await getCache().get(STATE_KEY);
-    return (value ?? null) as TradingRuntimeState | null;
+    if (value) return value as TradingRuntimeState;
   } catch {
-    return (fallbackStore.get(STATE_KEY) as TradingRuntimeState | undefined) ?? null;
+    // Try the in-process copy before disk.
   }
+  return (fallbackStore.get(STATE_KEY) as TradingRuntimeState | undefined) ?? await readTradingCheckpoint();
 }
 
 async function writeState(state: TradingRuntimeState) {
@@ -208,13 +237,33 @@ export async function restoreTradingState(state: TradingRuntimeState): Promise<T
   if (!state || state.version !== 1 || !state.account || !state.activeGoal || !Array.isArray(state.openTrades) || !Array.isArray(state.recentTrades)) {
     throw new Error("Invalid trading runtime snapshot.");
   }
-  await writeState(state);
-  return state;
+  return serializeTrading(async () => {
+    const existing = await readState();
+    // Browser snapshots may mirror a checkpoint. They cannot replace its lifecycle.
+    if (existing?.observer?.positionId || existing?.observer?.closedPositionId) return existing;
+    if (state.observer?.positionId || state.observer?.closedPositionId) return existing ?? await getTradingState();
+    await writeState(state);
+    return state;
+  });
 }
 
-export async function ingestTradingObservation(
+const tradingWriters = globalThis as typeof globalThis & { __jarvisTradingWrite?: Promise<unknown> };
+function serializeTrading<T>(work: () => Promise<T>): Promise<T> {
+  const result = (tradingWriters.__jarvisTradingWrite ?? Promise.resolve()).then(work);
+  tradingWriters.__jarvisTradingWrite = result.catch(() => undefined);
+  return result;
+}
+
+export function ingestTradingObservation(
   input: TradingObservationInput,
   options: { durableTrades?: boolean } = {},
+): Promise<TradingRuntimeState> {
+  return serializeTrading(() => applyTradingObservation(input, options));
+}
+
+async function applyTradingObservation(
+  input: TradingObservationInput,
+  options: { durableTrades?: boolean },
 ): Promise<TradingRuntimeState> {
   await getTradingRules().catch(() => null);
   const previous = await getTradingState();
@@ -223,12 +272,27 @@ export async function ingestTradingObservation(
   const priorAt = Date.parse(previous.account.lastObservedAt ?? "");
   if (Number.isFinite(incomingAt) && Number.isFinite(priorAt) && incomingAt < priorAt) return previous;
   const next = buildState(input, previous);
+  const checkpoint = next.observer;
+  const priorCheckpoint = previous.observer;
+  if (checkpoint && (checkpoint.positionId || checkpoint.closedPositionId) && (
+    checkpoint.positionId !== priorCheckpoint?.positionId ||
+    checkpoint.closedPositionId !== priorCheckpoint?.closedPositionId ||
+    checkpoint.quantity !== priorCheckpoint?.quantity ||
+    checkpoint.stopPrice !== priorCheckpoint?.stopPrice ||
+    checkpoint.targetPrice !== priorCheckpoint?.targetPrice ||
+    checkpoint.positionContract !== priorCheckpoint?.positionContract ||
+    JSON.stringify(checkpoint.protectiveOrders?.map(({ lastSeenAt, ...order }) => order))
+      !== JSON.stringify(priorCheckpoint?.protectiveOrders?.map(({ lastSeenAt, ...order }) => order))
+  )) await writeTradingCheckpoint(next);
   await writeState(next);
   try {
     await persistTradingTransition(previous, next, { trades: options.durableTrades !== false });
   } catch (error) {
     console.warn("Durable trading persistence failed", error instanceof Error ? error.message : error);
   }
+  // The identified desktop lifecycle is raw evidence; only the Stage 01 review
+  // boundary produces authoritative close side effects.
+  if (options.durableTrades === false && (checkpoint?.positionId || checkpoint?.closedPositionId)) return next;
 
   // A trade that closes keeps its id (it was OPEN before), so "closed" is a status change,
   // not a new trade: notify once for every trade that is closed now and was not before.
@@ -332,7 +396,17 @@ function buildState(input: TradingObservationInput, previous: TradingRuntimeStat
   const priorTrades = new Map<string, JournalTrade>();
   for (const trade of [...(previous?.recentTrades ?? []), ...(previous?.openTrades ?? [])]) priorTrades.set(trade.id, trade);
 
-  const incomingTrades = (input.trades ?? []).map((trade) => normalizeTrade(trade, input.provider ?? priorAccount?.provider ?? "UNKNOWN", observedAt));
+  const incomingTrades = (input.trades ?? []).flatMap((trade) => {
+    if (input.observer && trade.status === "OPEN") {
+      if (observer.status !== "OPEN" || observer.positionHeld || trade.symbol !== observer.symbol
+        || trade.side !== observer.side || observer.quantity == null
+        || (observer.positionId && trade.id !== observer.positionId)) return [];
+      trade = { ...trade, quantity: observer.quantity, entryPrice: observer.entryPrice };
+    }
+    if (input.observer && trade.status === "CLOSED" && (observer.status !== "FLAT"
+      || (input.observer.closedPositionId && trade.id !== observer.closedPositionId))) return [];
+    return [normalizeTrade(trade, input.provider ?? priorAccount?.provider ?? "UNKNOWN", observedAt)];
+  });
   const tradeMap = new Map<string, JournalTrade>(priorTrades);
   for (const incoming of incomingTrades) {
     const prior = priorTrades.get(incoming.id);
@@ -363,7 +437,8 @@ function buildState(input: TradingObservationInput, previous: TradingRuntimeStat
     startingBalance: safeNullable(input.startingBalance ?? priorAccount?.startingBalance ?? null),
     balance: safeNullable(input.balance ?? priorAccount?.balance ?? null),
     equity: safeNullable(input.equity ?? priorAccount?.equity ?? null),
-    openPnl: safeNumber(input.openPnl ?? priorAccount?.openPnl ?? 0),
+    openPnl: safeNumber(input.openPnl ?? observer.openPnl
+      ?? (observer.status === "FLAT" && input.observer?.status === "FLAT" ? 0 : priorAccount?.openPnl) ?? 0),
     closedPnl: safeNumber(input.closedPnl ?? priorAccount?.closedPnl ?? sumPnl(recentTrades)),
     profitTarget: safeNullable(input.profitTarget ?? priorAccount?.profitTarget ?? null),
     dailyLossLimit: safeNullable(input.dailyLossLimit ?? priorAccount?.dailyLossLimit ?? null),
@@ -414,7 +489,7 @@ function normalizeTrade(input: Partial<JournalTrade> & { symbol: string; side: "
     externalId,
     symbol: clean(input.symbol.toUpperCase(), 40),
     side: input.side,
-    quantity: Math.max(0, safeNumber(input.quantity ?? 0)),
+    quantity: contractQuantity(input.quantity) ?? 0,
     status: input.status,
     entryPrice: safeNullable(input.entryPrice ?? null),
     exitPrice: safeNullable(input.exitPrice ?? null),
@@ -474,7 +549,7 @@ function mergeTrade(prior: JournalTrade | undefined, incoming: JournalTrade, sta
   };
   if (merged.status === "CLOSED") {
     if (merged.realizedPnl != null) {
-      merged.pnlSource = incoming.realizedPnl != null ? "BROKER" : prior.pnlSource ?? "BROKER";
+      merged.pnlSource = incoming.realizedPnl != null ? incoming.pnlSource : prior.pnlSource ?? null;
     } else {
       const estimate = estimatePnl({
         symbol: merged.symbol,
@@ -519,24 +594,109 @@ function normalizeObserver(
     input?.intentState === "NONE" || input?.intentState === "PREPARING" || input?.intentState === "ORDER_WORKING" || input?.intentState === "POSITION_OPEN" || input?.intentState === "UNKNOWN"
       ? input.intentState
       : previous?.intentState ?? "UNKNOWN";
-  const readAt = normalizeDate(input?.observedAt ?? observedAt ?? null);
+  const stamp = normalizeDate(input?.observedAt ?? observedAt ?? null);
+  const readAt = normalizeDate(input?.positionObservedAt ?? stamp);
+  const closeAt = normalizeDate(input?.positionClosedAt);
+  const closedMatches = rawStatus === "FLAT" && previous?.status === "OPEN" && previous.positionId && input?.closedPositionId === previous.positionId
+    && input?.positionDeviceId === previous.positionDeviceId && closeAt && Date.parse(closeAt) >= Date.parse(previous.positionOpenedAt ?? "")
+    && (input.closureEvidence === "POSITIONS_EMPTY" || input.closureEvidence === "OPPOSITE_POSITION_CONFIRMED");
+  if (previous && input?.closedPositionId && !closedMatches) return previous;
+  if (previous && input?.positionId && (
+    input.positionId === previous.closedPositionId ||
+    (previous.positionClosedAt && Date.parse(input.positionOpenedAt ?? "") <= Date.parse(previous.positionClosedAt)) ||
+    (previous.positionId && input.positionId === previous.positionId && input.positionDeviceId !== previous.positionDeviceId)
+  )) return previous;
+  if (previous?.status === "OPEN" && previous.positionId && !closedMatches &&
+    (input?.positionId !== previous.positionId || rawStatus !== "OPEN" || symbol !== previous.symbol || side !== previous.side
+      || (previous.positionContract && input?.positionContract && previous.positionContract !== input.positionContract))) {
+    return { ...previous, positionHeld: true, readingIssue: "Waiting for evidence about the confirmed desktop position." };
+  }
+  if (previous?.status === "OPEN" && input && (
+    (rawStatus !== "OPEN" && rawStatus !== "FLAT")
+    || (rawStatus === "FLAT" && input.observationSource === "CLOUD_VISION")
+    || (rawStatus === "OPEN" && (!symbol || !side || (input.observationSource === "CLOUD_VISION"
+      && (symbol !== previous.symbol || side !== previous.side))))
+  )) {
+    return { ...previous, positionHeld: true, stopPrice: null, targetPrice: null, targets: null,
+      sizeCandidate: null, readingIssue: "Holding the last confirmed position while screen evidence is unclear." };
+  }
   // Confirmed-fill boundary: one OPEN read (from any source) is held until a second coherent read confirms it.
-  const gated = gateOpenRead({ status: rawStatus, intentState: rawIntent, symbol, side }, previous, readAt);
+  const gate = gateOpenRead({ status: rawStatus, intentState: rawIntent, symbol, side }, previous, readAt);
+  const identified = rawStatus === "OPEN" && input?.positionId && input.positionDeviceId
+    && normalizeDate(input.positionOpenedAt) && symbol && side
+    && (contractQuantity(input.quantity) != null || previous?.positionId === input.positionId);
+  const gated = identified ? { status: "OPEN" as const, intentState: "POSITION_OPEN" as const, openCandidate: null } : gate;
   const status = gated.status;
+  const sameIdentity = previous?.symbol === symbol && previous?.side === side
+    && (previous?.status === rawStatus || (previous?.status === "OPEN" && status === "OPEN"));
+  const sameOpen = sameIdentity && previous?.status === "OPEN" && status === "OPEN";
+  const incomingQuantity = contractQuantity(input?.quantity);
+  const size = sameOpen
+    ? confirmPositionSize(previous.quantity, incomingQuantity, input?.positionHeld ? null : readAt, previous.sizeCandidate ?? null)
+    : { quantity: incomingQuantity, candidate: null };
+  const quantity = input ? size.quantity : contractQuantity(previous?.quantity);
+  const marketPrice = executionPrice(symbol, input?.currentPrice);
+  const reportedPnl = safeNullable(input?.openPnl ?? null);
+  const source = input?.observationSource ?? "REPORTED";
+  const reading = (value: number | null, at: string | null | undefined, from: ObservationSource | undefined): ObservedMetric | null => {
+    const fieldAt = normalizeDate(at === undefined ? stamp : at);
+    if (value == null || (fieldAt && stamp && Date.parse(fieldAt) > Date.parse(stamp))) return null;
+    return { value, at: fieldAt, source: from ?? source };
+  };
+  const previousReading = (value: number | null | undefined, at: string | null | undefined, from: ObservationSource | undefined): ObservedMetric | null =>
+    sameIdentity && value != null ? { value, at: at ?? null, source: from ?? "REPORTED" } : null;
+  const price = latestObservedMetric(previousReading(executionPrice(symbol, previous?.currentPrice), previous?.currentPriceAt, previous?.currentPriceSource),
+    reading(marketPrice, input?.currentPriceAt, input?.currentPriceSource));
+  const pnl = latestObservedMetric(previousReading(contractQuantity(previous?.quantity) === quantity ? previous?.openPnl : null,
+    previous?.openPnlAt, previous?.openPnlSource),
+    reading(rawStatus === "OPEN" && incomingQuantity != null && incomingQuantity === quantity ? reportedPnl : null,
+      input?.openPnlAt, input?.openPnlSource));
+  const entry = executionPrice(symbol, input?.entryPrice, rawStatus === "OPEN" ? quantity : null);
+  const initialQuantity = contractQuantity(input?.initialQuantity) ?? (sameOpen ? previous.initialQuantity : null) ?? quantity;
+  const initialEntry = executionPrice(symbol, input?.initialEntry, initialQuantity)
+    ?? (sameOpen ? previous.initialEntry : null) ?? entry;
+  const initialStop = executionPrice(symbol, input?.initialStop)
+    ?? (sameOpen ? previous.initialStop ?? null : executionPrice(symbol, input?.stopPrice));
+  const initialTarget = executionPrice(symbol, input?.initialTarget)
+    ?? (sameOpen ? previous.initialTarget ?? null : executionPrice(symbol, input?.targetPrice));
+  const targetList = (targets: ExecutionTarget[] | null | undefined) => Array.isArray(targets)
+    ? targets.every((target) => target && contractQuantity(target.quantity) != null && executionPrice(symbol, target.price) != null) ? targets : []
+    : null;
+  const initialTargets = targetList(input?.initialTargets)
+    ?? (sameOpen ? previous.initialTargets : targetList(input?.targets)) ?? null;
 
   return {
     status,
     symbol,
     side,
-    quantity: input?.quantity === null ? null : safeNullable(input?.quantity ?? previous?.quantity ?? null),
+    quantity,
     orderType,
-    entryPrice: input?.entryPrice === null ? null : safeNullable(input?.entryPrice ?? previous?.entryPrice ?? null),
-    currentPrice: input?.currentPrice === null ? null : safeNullable(input?.currentPrice ?? previous?.currentPrice ?? null),
-    stopPrice: input?.stopPrice === null ? null : safeNullable(input?.stopPrice ?? previous?.stopPrice ?? null),
-    targetPrice: input?.targetPrice === null ? null : safeNullable(input?.targetPrice ?? previous?.targetPrice ?? null),
+    entryPrice: sameOpen && (incomingQuantity !== quantity || (quantity === previous.quantity && entry == null))
+      ? previous.entryPrice : entry,
+    currentPrice: price?.value ?? null,
+    currentPriceAt: price?.at ?? null,
+    currentPriceSource: price?.source,
+    stopPrice: executionPrice(symbol, input?.stopPrice),
+    targetPrice: executionPrice(symbol, input?.targetPrice),
     riskUsd: input?.riskUsd === null ? null : safeNullable(input?.riskUsd ?? previous?.riskUsd ?? null),
     rewardUsd: input?.rewardUsd === null ? null : safeNullable(input?.rewardUsd ?? previous?.rewardUsd ?? null),
-    openPnl: input?.openPnl === null ? null : safeNullable(input?.openPnl ?? previous?.openPnl ?? null),
+    openPnl: pnl?.value ?? null,
+    openPnlAt: pnl?.at ?? null,
+    openPnlSource: pnl?.source,
+    initialStop, initialTarget, initialTargets, initialEntry, initialQuantity,
+    targets: incomingQuantity === quantity ? targetList(input?.targets) : [],
+    positionHeld: input?.positionHeld,
+    positionObservedAt: readAt,
+    positionId: identified ? input.positionId : null,
+    positionOpenedAt: identified ? normalizeDate(input.positionOpenedAt) : null,
+    positionDeviceId: identified ? input.positionDeviceId : previous?.positionDeviceId,
+    positionContract: identified ? input.positionContract ?? (sameOpen ? previous?.positionContract : null) : null,
+    protectiveOrders: identified ? input.protectiveOrders ?? [] : [],
+    closedPositionId: closedMatches ? input.closedPositionId : previous?.closedPositionId,
+    positionClosedAt: closedMatches ? closeAt : previous?.positionClosedAt,
+    closureEvidence: closedMatches ? input.closureEvidence : previous?.closureEvidence,
+    observationSource: source,
+    sizeCandidate: size.candidate,
     confidence: Math.max(0, Math.min(1, safeNumber(input?.confidence ?? previous?.confidence ?? 0))),
     observedAt: normalizeDate(input?.observedAt ?? observedAt ?? previous?.observedAt ?? null),
     evidence: Array.isArray(input?.evidence)
@@ -549,7 +709,7 @@ function normalizeObserver(
         : previous?.orderTicketVisible ?? false,
     readingIssue: input?.readingIssue === undefined ? previous?.readingIssue ?? null : nullableClean(input.readingIssue, 200),
     detailsObservedAt: normalizeDate(input?.detailsObservedAt ?? input?.observedAt ?? observedAt ?? null),
-    filledAt: nextFilledAt(previous, status, readAt),
+    filledAt: identified ? normalizeDate(input.positionOpenedAt) : nextFilledAt(previous, status, readAt),
     openCandidate: gated.openCandidate,
   };
 }
@@ -565,9 +725,25 @@ function buildGuardrails(
   const riskTargetDollars = rules.riskTargetDollars;
   const todayTradeCount = todayEntries.length;
   const remainingTrades = Math.max(0, maxTradesPerDay - todayTradeCount);
-  const plannedRisk = observer.riskUsd ?? estimatePlannedRisk(observer, rules.pointValues);
-  const plannedReward = observer.rewardUsd ?? estimatePlannedReward(observer, rules.pointValues);
-  const plannedRiskSource = observer.riskUsd != null ? "CHART" as const : plannedRisk != null ? "ESTIMATED" as const : null;
+  const targets = observer.targets ?? (observer.targetPrice != null && observer.quantity != null
+    ? [{ price: observer.targetPrice, quantity: observer.quantity }] : null);
+  const activeStops = observer.protectiveOrders?.filter((order) => order.role === "STOP" && order.status === "VISIBLE") ?? [];
+  const splitProtection = activeStops.length > 1 || (activeStops.length === 1 && activeStops[0].quantity != null
+    && activeStops[0].quantity !== observer.quantity);
+  const financials = positionFinancials({
+    ...observer,
+    marketPrice: observer.currentPriceAt ? observer.currentPrice : null,
+    stopPrice: splitProtection ? null : observer.stopPrice,
+    initialStop: observer.status === "OPEN" ? observer.initialStop : observer.stopPrice,
+    initialTargets: observer.status === "OPEN"
+      ? observer.initialTargets ?? (observer.initialTarget != null && observer.initialQuantity != null
+        ? [{ price: observer.initialTarget, quantity: observer.initialQuantity }] : null)
+      : targets,
+    targets,
+  }, rules.pointValues);
+  const plannedRisk = financials.initialRisk;
+  const plannedReward = financials.combinedTargetReward;
+  const plannedRiskSource = plannedRisk != null ? "ESTIMATED" as const : null;
   const preparing = observer.intentState === "PREPARING" || observer.status === "PENDING";
   let activeAlert: TradingRuleAlert | null = null;
 
@@ -610,25 +786,10 @@ function buildGuardrails(
     plannedRisk,
     plannedReward,
     plannedRiskSource,
+    financials,
     activeAlert,
     eventsToday: eventsToday.slice(-50),
   };
-}
-
-function estimatePlannedReward(observer: TradingObserverState, overrides?: Record<string, number>): number | null {
-  if (observer.entryPrice == null || observer.targetPrice == null || observer.quantity == null || observer.quantity <= 0 || !observer.symbol) return null;
-  const value = pointValue(observer.symbol, overrides);
-  if (value == null) return null;
-  const reward = Math.abs(observer.targetPrice - observer.entryPrice) * value * observer.quantity;
-  return Number.isFinite(reward) ? Math.round(reward * 100) / 100 : null;
-}
-
-function estimatePlannedRisk(observer: TradingObserverState, overrides?: Record<string, number>): number | null {
-  if (observer.entryPrice == null || observer.stopPrice == null || observer.quantity == null || observer.quantity <= 0 || !observer.symbol) return null;
-  const value = pointValue(observer.symbol, overrides);
-  if (value == null) return null;
-  const risk = Math.abs(observer.entryPrice - observer.stopPrice) * value * observer.quantity;
-  return Number.isFinite(risk) ? Math.round(risk * 100) / 100 : null;
 }
 
 function summarizeObserverState(observer: TradingObserverState) {

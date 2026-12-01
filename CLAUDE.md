@@ -32,6 +32,16 @@ nightly Claude lead run (see `.claude/skills/nightly-lead-run`). Data lives in S
 - Leads: `lib/lead-workflow.ts` (vetted checklist, statuses, outcomes), `lib/annie-delivery.ts`, `lib/annie-sheet.ts`.
 - "Vetted" = contact info (DNC-checked phone or mailing address) + owner + property notes + property facts.
 
+## Observer engineering requirements
+
+For the current Observer development baseline and next task, read the [engineering handover](docs/trading/observer-handover.md).
+
+- Keep position state, order state and observation health independent. A missing, stale or conflicting observation changes health. Retain the last confirmed position and its identity until credible evidence confirms a position change or exit. Associate protective orders with that position and track them independently.
+- Preserve raw observations and artifacts, identify disputed evidence, and keep validated trades and explicitly labeled trader corrections traceable to that evidence. A durable receipt confirms storage only. Future learning may use validated trade records and explicitly labeled corrections only.
+- Use validated instrument specifications, quantities and prices in financial calculations. Preserve initial risk separately from current stop protection. Display financial values according to their own evidence age.
+- Turn every confirmed live defect into a permanent regression test in its repair stage. Stage 02 covers conflicting fractional size and financial propagation, protective order changes and multiple targets, and a stop moved into profit. Stage 03 covers continuous identity through ambiguous reads, partial exits, overnight sessions and restarts, plus stale price/P&L and desktop/mobile state parity. Use recorded evidence or synthetic replay, without interacting with live orders.
+- Develop against the latest local baseline. The older Vercel deployment is outside the active Observer architecture. Preserve historical outboxes and require founder approval and independent trade reconciliation before any recovery replay.
+
 ## Before you finish
 `npm run typecheck && npm test && npm run build` (or `/ship`). For UI changes run the
 `jarvis-screen-check` skill (desktop + iPhone screenshots, zero overflow).

@@ -14,7 +14,9 @@ internal static class TradeNotes
     private static string N(double? value, string format = "0.##") => value is double v ? v.ToString(format, Inv) : "—";
 
     public static double? RiskPoints(JournalTrade trade) =>
-        trade.EntryPrice is double entry && trade.InitialStop is double stop ? Math.Abs(entry - stop) : null;
+        (trade.InitialEntry ?? trade.EntryPrice) is double entry && trade.InitialStop is double stop
+            ? Math.Max(0, trade.Side == "LONG" ? entry - stop : stop - entry)
+            : null;
 
     public static double? Points(JournalTrade trade, double? price) =>
         trade.EntryPrice is double entry && price is double p ? (trade.Side == "LONG" ? p - entry : entry - p) : null;
@@ -57,6 +59,11 @@ internal static class TradeNotes
         sb.AppendLine("| | |");
         sb.AppendLine("|---|---|");
         sb.AppendLine($"| Entry → Exit | {N(trade.EntryPrice)} → {N(trade.ExitPrice)} |");
+        if (trade.ClosedAt is not null)
+        {
+            sb.AppendLine($"| Closure evidence | {trade.ClosureEvidence ?? "unknown"} |");
+            sb.AppendLine("| Execution and realized P&L | Awaiting reconciliation |");
+        }
         sb.AppendLine($"| Size (max) | {N(trade.MaxQuantity)} |");
         sb.AppendLine($"| Initial stop / target | {N(trade.InitialStop)} / {N(trade.InitialTarget)} |");
         sb.AppendLine($"| Result | {N(result)} pts · {N(R(result), "0.00")}R · P&L {N(trade.LastPnl, "0.00")} (last seen) |");
@@ -75,7 +82,7 @@ internal static class TradeNotes
                 "STOP_MOVED" => $"stop → {N(e.StopPrice)}",
                 "TARGET_MOVED" => $"target → {N(e.TargetPrice)}",
                 "SIZE_CHANGED" => $"size → {N(e.Quantity)}",
-                "EXIT" => $"flat @ {N(e.Price)} · P&L {N(e.Pnl, "0.00")}",
+                "EXIT" => $"position no longer visible · fill {N(e.Price)}",
                 _ => e.Type,
             };
             sb.AppendLine($"- `{e.At.ToLocalTime():HH:mm:ss}` **{e.Type.Replace('_', ' ')}** {detail}");

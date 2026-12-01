@@ -142,6 +142,22 @@ test('authentication is still required', async () => {
   assert.equal(h.observations.length, 0);
 });
 
+test('paired desktop closure takes precedence over unrelated order controls', async () => {
+  const h = harness();
+  const id = 'obs-test:position';
+  const open = `JARVIS_OCR_EXECUTION|STATUS=OPEN|SYMBOL=MNQ|SIDE=LONG|QTY=1|ENTRY=25000|CURRENT=25005|STOP=24990|TARGET=25020|POSITION_ID=${id}|POSITION_OPENED_AT=${at}`;
+  await h.post(open, 1);
+  assert.equal(h.state().observer.positionId, id);
+  const incompatible = `JARVIS_POSITION_CLOSURE|POSITION_ID=obs-test:someone-else|AT=${later(2)}|EVIDENCE=POSITIONS_EMPTY`;
+  await h.post(incompatible, 2);
+  assert.equal(h.state().observer.status, 'OPEN');
+  const closure = `JARVIS_POSITION_CLOSURE|POSITION_ID=${id}|AT=${later(3)}|EVIDENCE=POSITIONS_EMPTY`;
+  const response = await (await h.post(closure + '\nSell 1 MNQ @ 25020 Limit\nCancel project order', 4)).json();
+  assert.equal(response.source, 'desktop-closure');
+  assert.equal(h.state().observer.closedPositionId, id);
+  assert.equal(h.state().observer.status, 'FLAT');
+});
+
 test('cached enrichment rejects another symbol, side, phase, size, entry, and expired data', () => {
   const partial = draft({ targetPrice: null });
   for (const change of [{ symbol: 'MGC' }, { side: 'SHORT' }, { intentState: 'ORDER_WORKING' }, { quantity: 3 }, { entryPrice: 25001 }]) {

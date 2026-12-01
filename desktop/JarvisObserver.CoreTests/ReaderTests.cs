@@ -385,14 +385,16 @@ internal static class ReaderTests
         check("then TRADE_IN_PROGRESS", Feed(Open, 8) == ObserverPhases.TradeInProgress, phase.Phase);
         check("hover/modify while in a trade stays TRADE_IN_PROGRESS", Feed(Prep, 9) == ObserverPhases.TradeInProgress, phase.Phase);
         Feed(Open, 10);
-        check("one FLAT read while in a trade does not drop the trade", Feed("STATUS=FLAT", 11) == ObserverPhases.TradeInProgress, phase.Phase);
-        check("confirmed exit returns to WAITING", Feed("STATUS=FLAT", 12) == ObserverPhases.Waiting, phase.Phase);
+        check("one explicit empty panel read does not drop the trade", Feed("STATUS=FLAT|EVIDENCE=POSITIONS_EMPTY", 11) == ObserverPhases.TradeInProgress, phase.Phase);
+        check("confirmed exit returns to WAITING", Feed("STATUS=FLAT|EVIDENCE=POSITIONS_EMPTY", 12) == ObserverPhases.Waiting, phase.Phase);
         check("phase sequence", string.Join(">", seen) == "PREPARING_ORDER>PENDING_ORDER>ORDER_FILLED>TRADE_IN_PROGRESS>WAITING", string.Join(">", seen));
 
-        // Cancel clears immediately (first FLAT read), before the journal confirms.
+        // Chart disappearance and a confirmed cancellation are separate evidence.
         Feed(Pend, 20);
         Feed(Pend, 21);
-        check("cancel clears to WAITING on the first FLAT read", Feed("STATUS=FLAT", 22) == ObserverPhases.Waiting, phase.Phase);
+        check("chart disappearance preserves last confirmed working order", Feed("STATUS=FLAT|EVIDENCE=CHART_EMPTY", 22) == ObserverPhases.PendingOrder, phase.Phase);
+        Feed("STATUS=FLAT|EVIDENCE=ENTRY_ORDER_CANCELLED", 23);
+        check("confirmed cancellation clears to WAITING", Feed("STATUS=FLAT|EVIDENCE=ENTRY_ORDER_CANCELLED", 24) == ObserverPhases.Waiting, phase.Phase);
 
         // Time-only tick ends ORDER_FILLED even without new reads.
         var tracker = new PhaseTracker();
@@ -443,18 +445,20 @@ internal static class ReaderTests
         foreach (var symbol in new[] { "NQ", "MNQ", "YM", "MYM", "ES", "MES", "GC", "MGC" })
             foreach (var action in new[] { "Buy", "Sell" })
             {
+                var fraction = symbol is "YM" or "MYM" ? "" : symbol is "GC" or "MGC" ? ".2" : ".25";
                 var rows = new List<OcrRow>
                 {
-                    Row(symbol + "1!, 10", 40, 150), Row("Last: 3,005.25", 40, 180),
-                    Row(action + " 10 Limit x", 550, 500), Row("3,000.25", 820, 500, 70),
-                    Row("10 - 500.00 USD x", 550, 550), Row(action == "Buy" ? "2,975.25" : "3,025.25", 820, 550, 70),
-                    Row("10 + 1,000.00 USD x", 550, 400), Row(action == "Buy" ? "3,050.25" : "2,950.25", 820, 400, 70),
+                    Row(symbol + "1!, 10", 40, 150), Row("Last: 3,005" + fraction, 40, 180),
+                    Row(action + " 10 Limit x", 550, 500), Row("3,000" + fraction, 820, 500, 70),
+                    Row("10 - 500.00 USD x", 550, 550), Row((action == "Buy" ? "2,975" : "3,025") + fraction, 820, 550, 70),
+                    Row("10 + 1,000.00 USD x", 550, 400), Row((action == "Buy" ? "3,050" : "2,950") + fraction, 820, 400, 70),
                 };
                 var r = Read(rows, (600, 500));
                 check($"legacy draft {symbol} {action}", r.GetValueOrDefault("STATUS") == "PREPARING" && r.GetValueOrDefault("SYMBOL") == symbol &&
                     r.GetValueOrDefault("SIDE") == (action == "Buy" ? "LONG" : "SHORT") && r.GetValueOrDefault("QTY") == "10" && r.GetValueOrDefault("TYPE") == "LIMIT" &&
-                    r.GetValueOrDefault("ENTRY") == "3000.25" && r.GetValueOrDefault("CURRENT") == "3005.25" &&
-                    r.GetValueOrDefault("STOP") == (action == "Buy" ? "2975.25" : "3025.25") && r.GetValueOrDefault("TARGET") == (action == "Buy" ? "3050.25" : "2950.25"), Dump(r));
+                    r.GetValueOrDefault("ENTRY") == "3000" + fraction && r.GetValueOrDefault("CURRENT") == "3005" + fraction &&
+                    r.GetValueOrDefault("STOP") == (action == "Buy" ? "2975" : "3025") + fraction
+                    && r.GetValueOrDefault("TARGET") == (action == "Buy" ? "3050" : "2950") + fraction, Dump(r));
             }
 
         var split = new List<OcrRow> { Row("NQ1!, 10", 40, 150), Row("MNQ1!, 10", 960, 150), Row("Buy 2 Limit x", 500, 450), Row("29,000.25", 820, 450), Row("Sell 8 Limit x", 1440, 500), Row("29,733.75", 1800, 500) };
@@ -506,8 +510,9 @@ internal static class ReaderTests
             foreach (var (t, k) in new[] { "12:00", "25", "26", "09:00", "27", "29", "03:00", "Dec" }.Select((t, k) => (t, k))) mnq.Add(Row(t, 140 + k * 140, 1330));
             var raw = ExecutionParser.TryBuildExecution(mnq, "MNQ1!") ?? ExecutionParser.TryBuildPreparation(mnq, "MNQ1!");
             var f = raw is null ? new() : Fields(raw);
+            var expectedQuantity = chip == "+14.00 USD" ? "" : "1";
             check("real MNQ long: " + chip.Trim(), f.GetValueOrDefault("STATUS") == "OPEN" && f.GetValueOrDefault("SIDE") == "LONG" && f.GetValueOrDefault("SYMBOL") == "MNQ" &&
-                f.GetValueOrDefault("QTY") == "1" && f.GetValueOrDefault("ENTRY") == "27060.75" && f.GetValueOrDefault("STOP") == "26936" &&
+                f.GetValueOrDefault("QTY") == expectedQuantity && f.GetValueOrDefault("ENTRY") == "27060.75" && f.GetValueOrDefault("STOP") == "26936" &&
                 f.GetValueOrDefault("TARGET") == "27299.75" && f.GetValueOrDefault("PNL") == "14", raw);
         }
 

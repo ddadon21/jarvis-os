@@ -82,9 +82,117 @@ export function estimatePnl(input: {
   entryPrice: number | null;
   exitPrice: number | null;
 }, overrides?: Record<string, number>): number | null {
-  const pv = pointValue(input.symbol, overrides);
-  if (pv == null || !input.side || !input.quantity || input.entryPrice == null || input.exitPrice == null) return null;
-  const points = input.side === "LONG" ? input.exitPrice - input.entryPrice : input.entryPrice - input.exitPrice;
-  const pnl = points * pv * input.quantity;
-  return Number.isFinite(pnl) ? Math.round(pnl * 100) / 100 : null;
+  return positionFinancials({ ...input, marketPrice: input.exitPrice }, overrides).unrealizedGross;
+}
+
+const FUTURES_TICK: Record<string, number> = {
+  MNQ: 0.25, NQ: 0.25, MES: 0.25, ES: 0.25, MYM: 1, YM: 1,
+  M2K: 0.1, RTY: 0.1, MCL: 0.01, CL: 0.01, MGC: 0.1, GC: 0.1,
+};
+
+export function executionInstrument(value: string | null | undefined): string | null {
+  const match = value?.trim().toUpperCase().match(/^(?:[A-Z0-9_]+:)?(MNQ|NQ|MES|ES|MYM|YM|M2K|RTY|MCL|CL|MGC|GC)(?:[FGHJKMNQUVXZ]\d{1,4}|[12]!)?$/);
+  return match?.[1] ?? null;
+}
+
+/** Existing reader range. This is an observation sanity bound, never a broker limit. */
+export function contractQuantity(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 1000 ? value : null;
+}
+
+export function executionPrice(symbol: string | null, value: unknown, averageQuantity?: number | null): number | null {
+  const instrument = executionInstrument(symbol);
+  if (!instrument || typeof value !== "number" || !Number.isFinite(value)
+    || Math.abs(value) > 1_000_000 || (value <= 0 && instrument !== "CL" && instrument !== "MCL")) return null;
+  const tick = FUTURES_TICK[instrument];
+  // A displayed average of multiple fills may be between ticks and rounded to cents.
+  const size = contractQuantity(averageQuantity) ?? 1;
+  const increment = tick / size;
+  const tolerance = size > 1 ? 0.005000001 : 0.00000001;
+  return Math.abs(value - Math.round(value / increment) * increment) <= tolerance ? value : null;
+}
+
+export type ExecutionTarget = { price: number; quantity: number };
+export type ObservationSource = "SCREEN_OCR" | "SCREEN_ACCESSIBILITY" | "CLOUD_VISION" | "REPORTED";
+export type ObservedMetric = { value: number; at: string | null; source: ObservationSource };
+export const MARKET_OBSERVATION_FRESH_MS = 5_000;
+
+export function latestObservedMetric(previous: ObservedMetric | null, incoming: ObservedMetric | null): ObservedMetric | null {
+  if (!incoming) return previous;
+  if (!previous) return incoming;
+  const oldAt = Date.parse(previous.at ?? "");
+  const newAt = Date.parse(incoming.at ?? "");
+  if (!Number.isFinite(newAt) || (Number.isFinite(oldAt) && newAt <= oldAt)) return previous;
+  if (incoming.source === "CLOUD_VISION" && previous.source === "SCREEN_OCR"
+    && newAt - oldAt < MARKET_OBSERVATION_FRESH_MS) return previous;
+  return incoming;
+}
+
+export type SizeCandidate = { quantity: number; at: string };
+
+export function confirmPositionSize(previous: number | null, read: number | null, at: string | null, candidate: SizeCandidate | null) {
+  const quantity = contractQuantity(read);
+  const previousQuantity = contractQuantity(previous);
+  if (previousQuantity == null || quantity === previousQuantity) return { quantity, candidate: null };
+  if (!quantity || !at) return { quantity: previousQuantity, candidate: null };
+  if (candidate?.quantity === quantity) {
+    const elapsed = Date.parse(at) - Date.parse(candidate.at);
+    if (elapsed > 0 && elapsed <= MARKET_OBSERVATION_FRESH_MS) return { quantity, candidate: null };
+    if (elapsed <= 0) return { quantity: previousQuantity, candidate };
+  }
+  return { quantity: previousQuantity, candidate: { quantity, at } };
+}
+
+export function positionFinancials(input: {
+  symbol: string | null;
+  side: "LONG" | "SHORT" | null;
+  quantity: number | null;
+  entryPrice: number | null;
+  marketPrice?: number | null;
+  initialStop?: number | null;
+  initialEntry?: number | null;
+  initialQuantity?: number | null;
+  initialTargets?: readonly ExecutionTarget[] | null;
+  stopPrice?: number | null;
+  targets?: readonly ExecutionTarget[] | null;
+}, overrides?: Record<string, number>) {
+  const symbol = executionInstrument(input.symbol);
+  const value = symbol ? pointValue(symbol, overrides) : null;
+  const quantity = contractQuantity(input.quantity);
+  const entry = executionPrice(symbol, input.entryPrice, quantity);
+  const direction = input.side === "LONG" ? 1 : input.side === "SHORT" ? -1 : null;
+  const valid = value != null && value > 0 && value <= 1_000_000 && quantity != null && entry != null && direction != null;
+  const round = (amount: number) => Math.round(amount * 100) / 100;
+  const market = executionPrice(symbol, input.marketPrice);
+  const stop = executionPrice(symbol, input.stopPrice);
+  const gross = (price: number | null, size: number | null, base = entry) =>
+    valid && price != null && size != null && base != null ? (price - base) * direction * value * size : null;
+  const money = (amount: number | null) => amount == null ? null : round(amount);
+  const unrealizedGross = gross(market, quantity);
+  const originalSize = contractQuantity(input.initialQuantity) ?? quantity;
+  const originalEntry = input.initialEntry == null ? entry : executionPrice(symbol, input.initialEntry, originalSize);
+  const initialOutcome = gross(executionPrice(symbol, input.initialStop), originalSize, originalEntry);
+  const stopOutcome = gross(stop, quantity);
+  const marketToStop = gross(stop, quantity, market);
+  const outcomes = (targets: readonly ExecutionTarget[] | null | undefined, size: number | null, basis: number | null) =>
+    targets?.length && targets.every((target) => contractQuantity(target.quantity) != null)
+      && targets.reduce((total, target) => total + target.quantity, 0) <= (size ?? 0)
+      ? targets.map((target) => gross(executionPrice(symbol, target.price), target.quantity, basis)) : null;
+  const total = (amounts: (number | null)[] | null) => amounts?.every((amount) => amount != null)
+    ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
+  const targetOutcomes = outcomes(input.targets, quantity, entry);
+  const totalTarget = total(targetOutcomes);
+  const initialTargets = input.initialTargets === undefined && originalSize === quantity ? input.targets : input.initialTargets;
+  const initialReward = total(outcomes(initialTargets, originalSize, originalEntry));
+  const initialRisk = initialOutcome == null ? null : money(Math.max(0, -initialOutcome));
+  return {
+    unrealizedGross: money(unrealizedGross),
+    initialRisk,
+    stopOutcome: money(stopOutcome),
+    marketToStopDownside: market == null || marketToStop == null ? null : money(Math.max(0, -marketToStop)),
+    protectedProfit: stopOutcome == null ? null : money(Math.max(0, stopOutcome)),
+    targetOutcomes: targetOutcomes?.map(money) ?? null,
+    combinedTargetReward: money(totalTarget),
+    initialRewardToRisk: initialRisk && initialReward != null ? initialReward / initialRisk : null,
+  };
 }
