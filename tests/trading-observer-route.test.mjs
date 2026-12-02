@@ -19,13 +19,13 @@ const routeCode = ts.transpileModule(readFileSync(new URL('../app/api/trading/ob
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function harness({ generate, cacheFails = false, reject = null } = {}) {
+function harness({ generate, cacheFails = false, reject = null, initialObserver } = {}) {
   const data = new Map();
   let rejectWith = reject;
   const jobs = [];
   const observations = [];
   const id = crypto.randomUUID();
-  let state = { account: { connection: 'OBSERVING' }, observer: undefined, openTrades: [], today: {}, guardrails: {} };
+  let state = { account: { connection: 'OBSERVING' }, observer: initialObserver, openTrades: [], today: {}, guardrails: {} };
   const cache = {
     async get(key) { if (cacheFails) throw Error('cache unavailable'); return data.get(key) ?? null; },
     async set(key, value) { if (cacheFails) throw Error('cache unavailable'); data.set(key, value); },
@@ -199,4 +199,22 @@ test('a reading the runtime rejects is reported as rejected on every write path,
     assert.equal(closure.rejected, reason);
     assert.equal(h.state().observer.status, 'OPEN', 'the confirmed position is retained');
   }
+});
+
+test('a chart risk chip carried by the frame merge reaches the runtime with its original read time', async () => {
+  const readAt = later(0);
+  const prior = {
+    status: 'UNKNOWN', intentState: 'PREPARING', symbol: 'MNQ', side: 'LONG', quantity: 2, orderType: 'LIMIT',
+    entryPrice: 25000, stopPrice: null, targetPrice: null, riskUsd: 524, riskUsdAt: readAt, riskUsdKey: 'MNQ|LONG|2|25000|',
+    observedAt: readAt, detailsObservedAt: readAt, evidence: [],
+  };
+  const h = harness({ initialObserver: prior });
+  await h.post(local(), 2); // same ticket, no RISK field on this frame
+  const sent = h.observations.at(-1).observer;
+  assert.equal(sent.riskUsd, 524, 'carried for the same ticket');
+  assert.equal(sent.riskUsdAt, readAt, 'with the time it was actually read, not this upload');
+  const fresh = harness({ initialObserver: prior });
+  await fresh.post(local('|RISK=530'), 2);
+  assert.equal(fresh.observations.at(-1).observer.riskUsd, 530);
+  assert.equal(fresh.observations.at(-1).observer.riskUsdAt, undefined, 'a freshly read chip is stamped by the runtime');
 });

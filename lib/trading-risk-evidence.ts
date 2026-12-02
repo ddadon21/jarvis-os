@@ -116,8 +116,20 @@ export function trackDraft(previous: DraftTrack | null | undefined, key: string 
   return { key, since: readAt, lastReadAt: readAt, reads: 1 };
 }
 
-/** A risk alert needs a working order, or a draft seen unchanged in 2+ readings spanning DRAFT_STABLE_MS. */
-export function riskAlertReady(input: { working: boolean; draft: DraftTrack | null }): boolean {
+/** An alert needs a reading of the ticket this recent: a re-sent old reading never raises one. */
+export const ALERT_READ_FRESH_MS = 15_000;
+
+export function readingFresh(readAt: string | null | undefined, at: string): boolean {
+  const age = Date.parse(at) - Date.parse(readAt ?? "");
+  return Number.isFinite(age) && age >= 0 && age <= ALERT_READ_FRESH_MS;
+}
+
+/**
+ * A risk alert needs a fresh reading of the ticket (ALERT_READ_FRESH_MS), and then either a
+ * working order or a draft seen unchanged in 2+ readings spanning DRAFT_STABLE_MS.
+ */
+export function riskAlertReady(input: { working: boolean; draft: DraftTrack | null; readAt: string | null | undefined; at: string }): boolean {
+  if (!readingFresh(input.readAt, input.at)) return false;
   if (input.working) return true;
   const draft = input.draft;
   if (!draft || (draft.reads ?? 1) < 2) return false;

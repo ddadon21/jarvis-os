@@ -8,7 +8,7 @@ import {
 import { cachedTradingRules, getTradingRules } from "./trading-rules";
 import { persistTradingTransition } from "./trading-store";
 import { gateOpenRead, nextFilledAt, type OpenCandidate } from "./trading-phase";
-import { chipUsable, draftKey, reconcileRisk, riskAlertReady, trackDraft, type DraftTrack, type RiskMismatch } from "./trading-risk-evidence";
+import { chipUsable, draftKey, readingFresh, reconcileRisk, riskAlertReady, trackDraft, type DraftTrack, type RiskMismatch } from "./trading-risk-evidence";
 import { readTradingCheckpoint, writeTradingCheckpoint } from "./trading-checkpoint";
 import type { ScreenProtectiveOrder } from "./trading-frame";
 import {
@@ -856,6 +856,11 @@ function bindChartChip(
   prior: TradingObserverState | undefined,
 ): TradingObserverState {
   if (next.riskUsd == null) return { ...next, riskUsdAt: null, riskUsdKey: null };
+  // The ticket ended (flat, or no order on screen): its chip is gone with it and can never
+  // price a later ticket, even one with identical terms. An open position keeps the value
+  // for display only; with no binding it never counts as planned-risk evidence.
+  if (next.status === "FLAT" || next.intentState === "NONE") return { ...next, riskUsd: null, riskUsdAt: null, riskUsdKey: null };
+  if (next.status === "OPEN") return { ...next, riskUsdAt: null, riskUsdKey: null };
   if (input && typeof input.riskUsdAt === "string") return { ...next, riskUsdAt: input.riskUsdAt, riskUsdKey: input.riskUsdKey ?? null };
   if (input && typeof input.riskUsd === "number") return { ...next, riskUsdAt: next.observedAt, riskUsdKey: draftKey(next) };
   return { ...next, riskUsdAt: prior?.riskUsdAt ?? null, riskUsdKey: prior?.riskUsdKey ?? null };
@@ -907,7 +912,7 @@ function buildGuardrails(
   const draft = preparing && !working ? trackDraft(previous?.draft, draftKey(observer), observer.observedAt) : null;
   let activeAlert: TradingRuleAlert | null = null;
 
-  if (preparing && todayTradeCount >= maxTradesPerDay) {
+  if (preparing && todayTradeCount >= maxTradesPerDay && readingFresh(observer.observedAt, observedAt)) {
     activeAlert = {
       id: `${sessionDay(observedAt)}:TRADE_COUNT:${todayTradeCount + 1}`,
       rule: "TRADE_COUNT",
@@ -922,7 +927,7 @@ function buildGuardrails(
     };
   } else if (preparing && plannedRisk != null && plannedRisk > riskTargetDollars
     // D3: a ticket still being edited is not an order; wait for it to hold still or be placed.
-    && riskAlertReady({ working, draft })) {
+    && riskAlertReady({ working, draft, readAt: observer.observedAt, at: observedAt })) {
     activeAlert = {
       id: `${sessionDay(observedAt)}:RISK_LIMIT:${Math.round(plannedRisk)}`,
       rule: "RISK_LIMIT",

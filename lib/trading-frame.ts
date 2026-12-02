@@ -14,6 +14,9 @@ export type FrameRead = {
   targetPrice: number | null;
   /** Dollars at risk / to target exactly as the chart's bracket chips show them (positive numbers). */
   riskUsd?: number | null;
+  /** Set only when riskUsd is carried from an earlier reading: when and on which ticket it was read. */
+  riskUsdAt?: string | null;
+  riskUsdKey?: string | null;
   rewardUsd?: number | null;
   openPnl: number | null;
   tradeRealizedPnl: number | null;
@@ -515,6 +518,7 @@ export function mergeSemanticWithPrevious(
   const sameTicket = frame.symbol === previous.symbol && same(frame.quantity, previous.quantity) && same(frame.entryPrice, previous.entryPrice)
     && same(frame.stopPrice, previous.stopPrice) && same(frame.side, previous.side);
   const sameTarget = same(frame.targetPrice, previous.targetPrice);
+  const carryChip = sameTicket && previous.riskUsd != null && typeof previous.riskUsdAt === "string";
 
   return {
     ...frame,
@@ -530,7 +534,11 @@ export function mergeSemanticWithPrevious(
     // The chart's bracket chips belong to one ticket: carry them only while the ticket
     // is unchanged (same size, entry, stop and target). A resize or stop edit is a new
     // ticket whose chip has not been read yet (review finding, release 3).
-    riskUsd: frame.riskUsd ?? (sameTicket ? previous.riskUsd ?? null : null),
+    // A carried chip keeps the time and ticket it was READ on, so it still expires on
+    // schedule; without a recorded read time it is not carried at all.
+    ...(frame.riskUsd != null ? {} : carryChip
+      ? { riskUsd: previous.riskUsd, riskUsdAt: previous.riskUsdAt, riskUsdKey: previous.riskUsdKey ?? null }
+      : { riskUsd: null }),
     rewardUsd: frame.rewardUsd ?? (sameTicket && sameTarget ? previous.rewardUsd ?? null : null),
     evidence: [...frame.evidence, ...previous.evidence].filter((item, index, all) => all.indexOf(item) === index).slice(0, 8),
   };
