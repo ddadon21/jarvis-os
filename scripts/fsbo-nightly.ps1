@@ -25,6 +25,7 @@ $task = if ($Mode -eq "qa") {
 } else {
   "/fsbo-enrich $($tab): every lead whose Owner Phone, Days on Market, Views or Saves is TBD, blank or 'not confirmed' (max 25). Fill the master sheet directly. Report the table at the end."
 }
+"claude started $(Get-Date -Format s)" | Out-File -Append -Encoding utf8 $log
 claude -p $task `
   --permission-mode acceptEdits `
   --allowedTools "Bash(agent-reach:*)" "Bash(agent-reach *)" "Read" "Write" "Edit" $sheetRead $sheetUpdate $sheetGuide 2>&1 |

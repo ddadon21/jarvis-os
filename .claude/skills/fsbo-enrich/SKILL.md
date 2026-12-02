@@ -31,10 +31,12 @@ or Annie checks the number.
    phone numbers to git.**
 5. **Put the facts in the master lead sheet** (where the 7:27 AM run looks): if a Claude Docs tool can
    open the Claude Sheet "Gwinnett Seller Leads" (https://claude.ai/artifact/MhrA1b7tcEP25nWeHbAuA7),
-   find each lead's row in that same tab and fill only blank / TBD / "not confirmed"
-   cells: Days on Market (E), Owner Phone (F), Views (T), Saves (U); add the listing facts and flags to
-   Notes (I), keeping the note ending "Possible angle: …". Credit "Zillow listing (Agent Reach, <date>)".
-   DNC Checked (G) stays FALSE. Never touch Annie's Google Sheet (the morning run copies the tab there).
+   find each lead's row in that same tab and fill only blank / TBD / "not confirmed" cells.
+   **Find columns by their header names in row 1, never by letter** (tabs differ: newer tabs have a
+   "Comps (recent sales)" column, which shifts Views and Saves one column right). Fill "Days on Market",
+   "Owner Phone", "Views", "Saves"; add the listing facts and flags to "Notes", keeping the note ending
+   "Possible angle: …". Credit "Zillow listing (Agent Reach, <date>)". Leave "Comps (recent sales)" to the
+   cloud run. "DNC Checked" stays FALSE. If a header isn't found, stop and report it instead of guessing. Never touch Annie's Google Sheet (the morning run copies the tab there).
    No Claude Docs tool on this PC → don't improvise: show Dwight the table so he can paste it to Claude
    in the JARVIS chat, which fills the sheet.
 6. Report a short table: address · phone · days · views/saves · flags, plus anything blocked.
