@@ -10,7 +10,7 @@ Status words: **Done** (verified, with evidence) · **Running** (in daily use) �
 ## Phase 1 — Finish the Observer (current)
 | # | Item | Status (2026-12-03) | Evidence / next step |
 |---|---|---|---|
-| 1.1 | Release 3: instrument identification and risk warnings | **Implemented** (`cb759c7`), waiting for the founder to install | Risk always calculated (entry–stop × point value × contracts); chart chip only raises SYMBOL CHECK; no warnings while a ticket is being edited; stale drafts show WAITING. Point-value table exists (`lib/trading-session.ts`) but is **not yet verified against exchange specs**; "uncertain instrument → unverified" not built yet. Record: `docs/releases/2026-12-02-web-release3.md` |
+| 1.1 | Release 3: instrument identification and risk warnings | **Implemented** (`c2240e4`), stress-tested, waiting for the founder to install | Risk always calculated (entry–stop × point value × contracts); chart chip only raises SYMBOL CHECK; no warnings while a ticket is being edited; stale drafts show WAITING. Point-value table locked to CME specs by test (12 contracts); lifecycle stress test 120/120; "uncertain instrument → unverified" not built yet. Record: `docs/releases/2026-12-02-web-release3.md` |
 | 1.2 | Remaining observation and financial accuracy | **Partial** | Stage 02/03 regression suites exist. Open: GC/MGC reader root cause (C#, needs the PC's OCR snapshots), cloud vision key on the PC (D5) |
 | 1.3 | Desktop/mobile synchronization | **Implemented** (releases 1–2 installed) | Server authority, revisions, shared feed. Live validation pending (1.4) |
 | 1.4 | Live read-only validation | **Not started** | Needs the founder's normal trading sessions + Observer on the PC |

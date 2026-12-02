@@ -1,6 +1,6 @@
 # Release record: web release 3 (candidate): Observer live defects D1–D4 (server side)
 
-**Status:** CANDIDATE at `cb759c7`, needs founder approval. **Independent review: WAIVED by the founder (chat, 2026-12-02)** after three Codex rounds, with the design simplified so the reviewed failure class cannot occur.
+**Status:** CANDIDATE at `c2240e4`, needs founder approval. **Independent review: WAIVED by the founder (chat, 2026-12-02)** after three Codex rounds, with the design simplified so the reviewed failure class cannot occur.
 **Base:** production release 2 (`1e3d61a`). **Branch:** `repair/observer-live-defects`. **Commits:** `177ee94` (first fix), `97d3531` (review fixes), `4a21106` (re-review fixes), `1060b4a` (single-reading rule), `cb759c7` (calculation-only risk; release candidate).
 **Proposed tag:** `release/web-2026.12.03-1`. **Creator:** engineering session (Claude). **Reviewer:** pending. **Approver:** founder.
 
@@ -54,6 +54,13 @@ Kept: warnings only for a working order or a draft held 10 s over 2+ real readin
 **Known trade-off until the GC/MGC reader fix:** a misread symbol shows the wrong (higher) risk and a warning, with SYMBOL CHECK beside it. Safe direction: never a hidden real risk.
 Evidence: Node 192/192 (tests rewritten for the calculation rule, all live scenarios kept), TypeScript, build, screen check, browser: recorded GC draft shows `RISK EST. -$5,000` and the SYMBOL CHECK line on desktop and iPhone.
 
+## Stress test before release (`c2240e4`)
+- **Instrument table** locked to CME specs by test: 12 contracts (tick size × tick value = $/point), micro/full parsing, exact risk/P&L.
+- **Lifecycle stress test** through the real HTTP APIs on a production build: 10 instruments (MNQ, NQ, MES, ES, MGC, GC, MCL, CL, MYM, M2K), long and short, draft → working order → fill → price move → stop moved into profit → exit. **120/120 checks**: planned risk, open P&L, target reward, initial risk kept after the stop move, state API agreement, clean exit. The server correctly rejected future-dated and stale readings when the test itself drifted.
+- **Screen**: open MGC 4 @ 3649.5 shows P&L +$240, init. risk −$500, reward +$1,040, R:R 1:2.08 on desktop and iPhone; 0 errors, 0 overflow.
+- **Endpoint sweep**: every GET API answers (no 500s); missing keys reported honestly.
+- **Display fixes found and made**: TODAY / Review header / Floor REALIZED show "—" with no closed trades (was $0.00); TOTAL EARNED shows "—" when unavailable (was stuck on "…"); RISK TARGET unsigned ($500.00, was +$500.00); setup messages point to `.env.local` on the PC, not Vercel.
+
 ## Not in this release (needs the PC)
 - **D1 root cause** is in the C# reader (header/title symbol choice). Finding it needs the saved OCR snapshots on the PC (`%LOCALAPPDATA%\JarvisObserver`), and the fix is an Observer build and install (separate approval).
 - **D5 cloud vision unavailable:** check the AI provider keys in `.env.local` on the PC.
@@ -65,7 +72,7 @@ Evidence: Node 192/192 (tests rewritten for the calculation rule, all live scena
 - Real browser against the production build with the recorded reading posted to the local ingest (test secret, temporary checkpoint folder): readout shows `RISK · CHART -$524.00` and `SYMBOL CHECK · chart risk fits MGC, not GC · estimate $5,000` on desktop and phone (one line on phone, no overlap).
 
 ## Steps (after approval)
-On the PC: `git fetch origin`, `git merge --ff-only origin/repair/observer-live-defects` (head `cb759c7`), `git push origin claude/vibrant-turing-xl9x8l`, `git tag release/web-2026.12.03-1`, `git push origin release/web-2026.12.03-1`, then start the launcher. Verify: while preparing an order, the readout's risk shows `RISK · CHART` with the chart's number, and no RISK LIMIT appears while the ticket is still being edited.
+On the PC: `git fetch origin`, `git merge --ff-only origin/repair/observer-live-defects` (head `c2240e4`), `git push origin claude/vibrant-turing-xl9x8l`, `git tag release/web-2026.12.03-1`, `git push origin release/web-2026.12.03-1`, then start the launcher. Verify: while preparing an order, the readout's risk shows `RISK · CHART` with the chart's number, and no RISK LIMIT appears while the ticket is still being edited.
 
 ## Rollback
 `git checkout release/web-2026.12.02-2`, then the launcher with `--rebuild`.
