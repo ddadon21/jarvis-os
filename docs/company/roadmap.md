@@ -1,22 +1,116 @@
-# HJV roadmap (living)
+# HJV roadmap (living to-do list)
 
-**Canonical order and status of company engineering work.** Destination: `directives/2026-12-02-master-directive.md`. Decisions: `directives/2026-12-02-founder-decisions.md`. Short-term queue: `../NEXT.md`.
-**Rule:** existing approved operations keep running throughout. Lead schedules, live migrations, service restarts, production branch switches, Observer installs and automated trading each need separate authorization.
+**Source of truth for what we are building:** [`directives/2026-12-03-master-execution-plan.md`](directives/2026-12-03-master-execution-plan.md) (founder, verbatim). Long-term destination: `directives/2026-12-02-master-directive.md`.
+**This file holds the status of every item.** Founder instruction (2026-12-03): the master plan is the to-do list; items we already had go at the end.
+**Rule:** approved operations keep running throughout. Live migrations, Observer installs, production releases, spending and anything touching live money or trading need the founder's approval.
+**Focus (founder, 2026-12-03):** make money that lasts. Prefer work that produces or protects revenue: accurate trading information, and leads that reach a closing.
 
-| # | Work (founder order, 2026-12-02) | Status | Acceptance criteria | Detail |
-|---|---|---|---|---|
-| 1 | Secure the company documents | **Done**: `docs/hjv-master-vision` | Directive verbatim; assessment + registry living | this branch |
-| 2 | Documentation amendments A1–A5 | **Drafted** on `docs/hjv-master-vision`; not merged to production | Founder reviews the diffs; merged in the next release | constitution.md, sop-003, operating-structure.md, CLAUDE.md, AGENTS.md, lead architecture |
-| 3 | Development/production transition | **Planned** | PC on the production branch at the same commit, zero code change; launcher pulls release tags only; web CI on all branches | `engineering/release-architecture.md` §4–§8 |
-| 4 | Verify Observer release status | **Done (by evidence)**; running state needs one PC check | Status grid filled with commits, CI runs, install state | `../trading/observer-handover.md` |
-| 5 | Owner authentication | **Open**: founder to confirm `JARVIS_OWNER_PASSCODE` | Private window → `/login`; API without cookie → 401 | release-architecture §9 |
-| 6 | Independent lead worker + Supabase design | **Designed**; isolated build next | Shadow mode 10 weekdays meets the metrics in §7 of the lead architecture, with zero Claude Code usage | `../realestate/lead-intelligence-architecture.md`, `engineering/runtime-independence.md` |
-| 7 | Observer Stages 05–08 | 05 next (release record + cross-model review) | Stage criteria in the assessment §9 Phase B | handover |
-| 8 | Employee operating system | **Planned** (after 3, 6 and Stage 06) | Phases D1–D5 | `engineering/employee-os.md` |
-| 9 | Remaining master roadmap (C, E–K) | Gated by dependencies | Per phase | `vision-assessment-2026-12-02.md` §9 |
+Status words: **Done** (verified, with evidence) · **Running** (in daily use) · **Implemented** (built and tested, not yet validated live) · **Partial** · **Designed** · **Planned** · **Not started** · **Waiting on founder**.
 
-**Open founder decisions** (from the assessment, still pending):
-- whether automated Zillow reading via Agent Reach is acceptable under Zillow's terms
-- always-on host selection and budget
-- Google Sheets write scope for Annie's sheet
-- the cutover date after shadow mode
+## Phase 1 — Finish the Observer (current)
+| # | Item | Status (2026-12-03) | Evidence / next step |
+|---|---|---|---|
+| 1.1 | Release 3: instrument identification and risk warnings | **Implemented** (`cb759c7`), waiting for the founder to install | Risk always calculated (entry–stop × point value × contracts); chart chip only raises SYMBOL CHECK; no warnings while a ticket is being edited; stale drafts show WAITING. Point-value table exists (`lib/trading-session.ts`) but is **not yet verified against exchange specs**; "uncertain instrument → unverified" not built yet. Record: `docs/releases/2026-12-02-web-release3.md` |
+| 1.2 | Remaining observation and financial accuracy | **Partial** | Stage 02/03 regression suites exist. Open: GC/MGC reader root cause (C#, needs the PC's OCR snapshots), cloud vision key on the PC (D5) |
+| 1.3 | Desktop/mobile synchronization | **Implemented** (releases 1–2 installed) | Server authority, revisions, shared feed. Live validation pending (1.4) |
+| 1.4 | Live read-only validation | **Not started** | Needs the founder's normal trading sessions + Observer on the PC |
+| 1.5 | Reconcile historical trading data | **Not started** | Backup preserved (12,644 files); Stage 01 migration not applied; disputed records stay disputed |
+| 1.6 | Contextual evidence capture | **Partial** | Observer saves OCR snapshots/screenshots locally; no lifecycle linkage or annotation UI yet |
+| 1.7 | Observer release documentation | **Partial** | `docs/trading/observer-handover.md`, CI Windows builds; install/rollback doc per release still to write |
+
+## Phase 2 — Trading system learning
+| # | Item | Status |
+|---|---|---|
+| 2.1 | Persistent trading memory | **Planned** (journal tables exist; no linked memory) |
+| 2.2 | Connect observations, screenshots, notes, corrections | **Planned** |
+| 2.3 | Audit and develop DEVIANT | **Not started** (code exists; nothing assumed trained or profitable) |
+| 2.4 | Python quant research infrastructure | **Not started** |
+| 2.5 | Formalize the founder's trading strategy | **Waiting on founder** (strategy text in the repo stays unverified) |
+| 2.6 | Pattern recognition | **Not started** (needs 2.1, 2.4) |
+| 2.7 | Independent strategy research | **Not started** |
+| 2.8 | Continuous learning and evaluation loops | **Not started** |
+
+## Phase 3 — Employee operating infrastructure
+| # | Item | Status |
+|---|---|---|
+| 3.1 | Permanent employee identities | **Partial** (Observer, Supervisor, Lead Generator `DEAL_FINDER` exist; design in `engineering/employee-os.md`) |
+| 3.2 | Department and employee registries | **Designed** |
+| 3.3 | Persistent task queues | **Designed** (`hjv_*` tables, leases, idempotency) |
+| 3.4 | Employee permissions | **Partial** (email guard hook, owner passcode; no per-employee enforcement) |
+| 3.5 | Connect MCPs and APIs | **Partial** (capability registry: `capability-registry.md`) |
+| 3.6 | Company-owned skills | **Partial** (`nightly-lead-run`, `fsbo-enrich`, `jarvis-screen-check`, `/ship`, `/finance-update`) |
+| 3.7 | Model routing and fallback | **Planned** |
+| 3.8 | Scheduling and independent workers | **Partial** (cloud scheduled runs still depend on a Claude session) |
+| 3.9 | Error recovery and monitoring | **Partial** (launcher health checks, ntfy alerts) |
+| 3.10 | Employee performance and cost tracking | **Not started** |
+
+## Phase 4 — Real estate revenue operations
+| # | Item | Status |
+|---|---|---|
+| 4.1 | Remove dependence on Claude subscription limits | **Partial**: morning delivery no longer needs the PC; it still runs as a scheduled Claude session |
+| 4.2 | Migrate lead intelligence into Supabase | **Designed** (`../realestate/lead-intelligence-architecture.md`) |
+| 4.3 | Independent Python workers | **Designed**; shadow mode before cutover |
+| 4.4 | Lead discovery and qualification | **Partial**: FSBO for-sale only, comps on every lead, dead leads replaced, wider county ring (founder rules 12/2) |
+| 4.5 | Automated QA | **Partial**: cloud listing check before delivery |
+| 4.6 | Reliable daily delivery | **Running** (from 12/3): list emailed to the founder by 6:45 weekdays; nothing to Annie until the founder says so |
+| 4.7 | Track conversions and closings | **Partial**: Annie's sheet has call columns; paused while delivery to Annie is paused |
+| 4.8 | Revenue attribution | **Not started** (no fee agreement recorded) |
+| 4.9 | Continuous lead-quality improvement | **Not started** |
+
+## Phase 5 — Chief of Staff and company operations
+5.1 Supervisor → Chief of Staff **Partial** (Supervisor exists) · 5.2–5.8 **Planned**.
+
+## Phase 6 — Institutional intelligence
+6.1–6.8 **Planned** (company docs, directives, registry and Lead Agent Notes exist as the starting point).
+
+## Phase 7 — Indicators, EAs and quantitative trading
+7.1–7.10 **Not started**; gated on 2.5 (approved strategy) and Phase 2 research. No live execution without founder approval.
+
+## Phase 8 — Always-on infrastructure
+| # | Item | Status |
+|---|---|---|
+| 8.1 | Separate development and production | **Partial**: branch model + tagged releases 1–2 done; launcher still pulls the branch, not tags |
+| 8.2 | Independent runtime | **Not started** (always-on host: research only, founder decision) |
+| 8.3 | Operations while the PC is off | **Partial**: lead delivery runs in the cloud |
+| 8.4 | Secure local-to-cloud communication | **Partial**: Tailscale |
+| 8.5 | Automated backups | **Not started** |
+| 8.6 | Disaster recovery | **Not started** |
+| 8.7 | Infrastructure security | **Partial**: owner passcode, Finances lock, email guard |
+| 8.8 | Founder-absence validation | **Not started** |
+
+## Phase 9 — Expand the workforce
+9.1–9.18 **Planned**. Existing roles: Trading Observer (9.2, read-only), Supervisor (→ 9.1), Lead Generator (→ 9.7). Execution Operator (9.6) stays disabled.
+
+## Phase 10 — Complete every JARVIS page
+10.1 Home, 10.2 Trading, 10.4 Finance, 10.5 Life, 10.6 Real Estate: **Partial** (built, partly connected to real data). 10.3 Work: **Partial**. 10.7 desktop/mobile: **Partial** (screen check, overflow 0 on every release). 10.8 unified intelligence: **Planned**.
+
+## Phase 11 — Advanced workforce environment
+11.1–11.10 **Partial / Planned** (3D Floor and mini workforce exist; must show real status only).
+
+## Phase 12 — Scale the trading operation
+12.1–12.9 **Not started** (after Phase 7 validation).
+
+## Phase 13 — HJV expansion
+13.1–13.9 **Not started**.
+
+---
+
+## Items we already had (carried over)
+| Item | Status |
+|---|---|
+| Secure the company documents | **Done** (this branch) |
+| Documentation amendments A1–A5 | **Done**: shipped in release 2 |
+| Development/production transition | **Done**: releases 1 and 2 tagged and installed |
+| Verify Observer release status | **Done** (by evidence) |
+| Owner authentication | **Done** (founder verified the passcode prompt) |
+| GC/MGC reader root cause (D1) | **Next** after release 3 install; needs the PC's Observer folder |
+| Cloud vision unavailable on the PC (D5) | Open: check AI keys in `.env.local` |
+| Launcher pulls release tags only; remove the pull from `fsbo-nightly.ps1` | Open (part of 8.1) |
+| Web CI on all branches | Open |
+| Verify pulse and learning crons on the PC | Open |
+| Phone numbers for leads without the PC | Deferred by founder (needs a paid authorized source) |
+| Using JARVIS with the laptop closed | Dropped by founder (12/2) |
+| Annie delivery | Paused by founder (list goes to Dwight) |
+| Twilio reminder | Dec 15 |
+
+**Open founder decisions:** always-on host and budget; Google Sheets write scope for Annie's sheet; when to resume Annie delivery; lead-worker cutover date after shadow mode; the trading strategy (2.5).
