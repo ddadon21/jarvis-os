@@ -1075,7 +1075,7 @@ function TradingSessionScreen({ state, earned }: { state: TradingSnapshot | null
         <div><span>TRADES</span><strong>{today?.trades ?? 0}</strong></div>
         <div><span>WINS</span><strong className={styles.long}>{today?.wins ?? 0}</strong></div>
         <div><span>LOSSES</span><strong className={styles.short}>{today?.losses ?? 0}</strong></div>
-        <div><span>REALIZED</span><strong className={(today?.realizedPnl ?? 0) < 0 ? styles.short : styles.long}>{money(today?.realizedPnl ?? 0)}</strong></div>
+        <div><span>REALIZED</span><strong className={(today?.realizedPnl ?? 0) < 0 ? styles.short : styles.long}>{today?.realizedPnl == null || !today?.trades ? "—" : money(today.realizedPnl)}</strong></div>
       </div>
       {guard ? (
         <div className={styles.guardRow}>

@@ -143,7 +143,7 @@ export default function LearningLab() {
               <input type="file" accept=".csv,text/csv" onChange={importCsv} disabled={busy !== null} hidden />
             </label>
           </div>
-          <small>Live feed: {status?.webhookConfigured ? "webhook secret set — add trading/indicators/jarvis-bar-feed.pine to a 1-minute chart with an alert." : "set JARVIS_MARKET_WEBHOOK_SECRET in Vercel first."}</small>
+          <small>Live feed: {status?.webhookConfigured ? "webhook secret set — add trading/indicators/jarvis-bar-feed.pine to a 1-minute chart with an alert." : "set JARVIS_MARKET_WEBHOOK_SECRET in .env.local on the JARVIS PC first."}</small>
         </article>
 
         <article className={styles.card}>

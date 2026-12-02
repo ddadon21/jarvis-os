@@ -177,6 +177,12 @@ function money(value: number | null | undefined) {
   return `${value >= 0 ? "+" : "-"}$${Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** A limit or target, not a gain or loss: shown without a +/- sign. */
+function amount(value: number | null | undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  return "$" + Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 function number(value: number | null | undefined) {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -563,7 +569,7 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
     const tier2 = (
       <>
         <span>TRADES LEFT <b>{guardrails?.remainingTrades ?? "—"}</b></span>
-        <span>RISK TARGET <b>{guardrails ? money(guardrails.rules.riskTargetDollars) : "—"}</b></span>
+        <span>RISK TARGET <b>{guardrails ? amount(guardrails.rules.riskTargetDollars) : "—"}</b></span>
         <span>LIFETIME PAYOUTS <b>{payoutSummary?.connected ? money(payoutSummary.totalAmount ?? payoutSummary.totalGross ?? payoutSummary.totalNet) : "—"}</b></span>
       </>
     );
@@ -591,12 +597,13 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
                       <div className={fl.money}>
                         <div className={fl.moneyBlock}>
                           <span>TOTAL EARNED</span>
-                          <strong>{earnedTotal == null ? (earnedFeed.failed ? "—" : "…") : earnedTotal.toLocaleString("en-US", { style: "currency", currency: "USD" })}</strong>
+                          <strong>{earnedTotal == null ? (earnedFeed.failed || earnedFeed.earned ? "—" : "…") : earnedTotal.toLocaleString("en-US", { style: "currency", currency: "USD" })}</strong>
                           <small>trading payouts + leads</small>
                         </div>
                         <div className={fl.moneyBlock}>
                           <span>TODAY</span>
-                          <strong className={tone(todayPnl)}>{signed(todayPnl ?? 0)}</strong>
+                          {/* No closed trades observed today: "—", never a made-up $0.00 (same rule as THIS WEEK). */}
+                          <strong className={tone(todayPnl)}>{todayPnl == null || !state?.today.trades ? "—" : signed(todayPnl)}</strong>
                           <small>{state?.today.trades ?? 0} trade{state?.today.trades === 1 ? "" : "s"} · {state?.today.wins ?? 0}W {state?.today.losses ?? 0}L</small>
                         </div>
                       </div>
@@ -644,7 +651,7 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
                   label: "REVIEW TRADE",
                   content: (
                     <div>
-                      <header className={fl.sceneHead}><span>REVIEW TRADE</span><b>{parts.accountLabel} · today {state?.today.trades ?? 0} trade{state?.today.trades === 1 ? "" : "s"} · {signed(todayPnl ?? 0)}</b></header>
+                      <header className={fl.sceneHead}><span>REVIEW TRADE</span><b>{parts.accountLabel} · today {state?.today.trades ?? 0} trade{state?.today.trades === 1 ? "" : "s"} · {todayPnl == null || !state?.today.trades ? "—" : signed(todayPnl)}</b></header>
                       {parts.journal}
                     </div>
                   ),
@@ -855,7 +862,7 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
             </div>
             <div>
               <span>RISK TARGET</span>
-              <b>{guardrails ? money(guardrails.rules.riskTargetDollars) : "—"}</b>
+              <b>{guardrails ? amount(guardrails.rules.riskTargetDollars) : "—"}</b>
             </div>
             <div>
               <span>RULE EVENTS</span>

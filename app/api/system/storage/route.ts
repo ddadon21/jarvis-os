@@ -23,7 +23,7 @@ export async function GET() {
     return Response.json({
       ok: false,
       configured: false,
-      fix: "Set SUPABASE_SERVICE_ROLE_KEY in Vercel project environment variables, then redeploy.",
+      fix: "Set SUPABASE_SERVICE_ROLE_KEY in .env.local on the JARVIS PC, then restart JARVIS.",
     });
   }
   const ctx = await durableContext();

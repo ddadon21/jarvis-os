@@ -13,7 +13,7 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   const secret = process.env.JARVIS_MARKET_WEBHOOK_SECRET;
   if (!secret || secret.length < 16) {
-    return Response.json({ ok: false, error: "Set JARVIS_MARKET_WEBHOOK_SECRET (16+ characters) in Vercel." }, { status: 503 });
+    return Response.json({ ok: false, error: "Set JARVIS_MARKET_WEBHOOK_SECRET (16+ characters) in .env.local on the JARVIS PC, then restart JARVIS." }, { status: 503 });
   }
   const text = await request.text();
   let payload: Record<string, unknown> | null = null;

@@ -12,7 +12,7 @@ function clientKey(request: Request) {
 
 export async function POST(request: Request) {
   if (!ownerAuthConfigured()) {
-    return Response.json({ ok: false, error: "Owner login is not configured. Set JARVIS_OWNER_PASSCODE in Vercel and redeploy." }, { status: 503 });
+    return Response.json({ ok: false, error: "Owner login is not configured. Set JARVIS_OWNER_PASSCODE in .env.local on the JARVIS PC, then restart JARVIS." }, { status: 503 });
   }
   const key = clientKey(request);
   const now = Date.now();
