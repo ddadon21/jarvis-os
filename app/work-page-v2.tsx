@@ -15,6 +15,7 @@ import DomainGoals from "./domain-goals";
 import DwightTradingRules from "./dwight-trading-rules";
 import ObsidianBridgePanel from "./obsidian-bridge-panel";
 import FinanceCockpitV2 from "./finance-cockpit-v2";
+import FinanceLock from "./finance-lock";
 import TradingCockpit from "./trading-cockpit";
 import LifeCockpit, { LifeProgress } from "./life-cockpit";
 import lifeStyles from "./life-cockpit.module.css";
@@ -523,7 +524,7 @@ export default function WorkV2() {
             ))}
           </nav>
 
-          {domain === "FINANCE" ? <StableFinanceCockpit /> : domain === "TRADING" ? <StableTradingCockpit /> : domain === "LIFE" ? <StableLifeCockpit /> : (
+          {domain === "FINANCE" ? <div style={{ position: "relative", minHeight: 420 }}><FinanceLock><StableFinanceCockpit /></FinanceLock></div> : domain === "TRADING" ? <StableTradingCockpit /> : domain === "LIFE" ? <StableLifeCockpit /> : (
             <RealEstateDeals />
           )}
 

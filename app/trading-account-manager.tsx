@@ -815,6 +815,9 @@ async function migrateLocalImagesToCloud(
 export type AccountScenes = {
   summary: ReactNode;
   calendar: ReactNode;
+  /** P&L per day (YYYY-MM-DD) entered in the trading calendar for this account phase.
+   *  Null unless signed in to JARVIS Cloud: the calendar is private to the signed-in owner. */
+  dailyPnl: Record<string, number> | null;
   journal: ReactNode;
   edit: ReactNode;
   accountLabel: string;
@@ -1615,7 +1618,22 @@ export default function TradingAccountManager({
             </button>
           </div>
   );
-  const calendarCard = (
+  // The trading calendar is private: it shows only while signed in to JARVIS Cloud.
+  const calendarLocked = !user;
+  const dailyPnl: Record<string, number> | null = calendarLocked ? null : Object.fromEntries(
+    Object.entries(journal)
+      .filter(([key, entry]) => key.startsWith(phaseKey(account) + ":") && !key.endsWith(":image") && typeof entry?.pnl === "number" && Number.isFinite(entry.pnl))
+      .map(([key, entry]) => [key.slice(phaseKey(account).length + 1), entry.pnl as number]),
+  );
+  const calendarCard = calendarLocked ? (
+        <article className="trading-card trading-calendar-card">
+          <div className="trading-card-head trading-calendar-head">
+            <span><CalendarDays size={13} /> TRADING CALENDAR</span>
+            <b>LOCKED</b>
+          </div>
+          <p className="account-input-note">Sign in to JARVIS Cloud to see your trading calendar. Use JARVIS CLOUD in the Account scene. Your days and notes stay hidden until then.</p>
+        </article>
+  ) : (
         <article className="trading-card trading-calendar-card">
           <div className="trading-card-head trading-calendar-head">
             <span><CalendarDays size={13} /> TRADING CALENDAR</span>
@@ -1902,6 +1920,7 @@ export default function TradingAccountManager({
         {renderScenes?.({
           summary,
           calendar: <div className={`trading-account-system ${fl.sceneCalendar}`}>{calendarCard}</div>,
+          dailyPnl,
           journal: <div className={`trading-account-system ${fl.sceneJournal}`}>{journalCard}</div>,
           edit,
           accountLabel: `${account.label} · ${account.stage}`,

@@ -1,0 +1,80 @@
+.cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.panel {
+  width: min(320px, 100%);
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  color: #f2f2f2;
+  text-align: center;
+}
+
+.panel > svg {
+  color: #d3202a;
+}
+
+.label {
+  font-size: var(--text-label, 11px);
+  letter-spacing: 0.3em;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.title {
+  font-size: var(--text-title, 20px);
+  letter-spacing: 0.24em;
+}
+
+.note {
+  margin: 0;
+  font-size: var(--text-meta, 12px);
+  color: rgba(255, 255, 255, 0.6);
+  line-height: 1.5;
+}
+
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(211, 32, 42, 0.6);
+  color: #fff;
+  font: inherit;
+  font-size: 18px;
+  letter-spacing: 0.4em;
+  text-align: center;
+  padding: 10px 4px;
+  outline: none;
+}
+
+.input:focus {
+  border-bottom-color: #d3202a;
+}
+
+.button {
+  margin-top: 4px;
+  padding: 10px 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(211, 32, 42, 0.7);
+  background: rgba(211, 32, 42, 0.12);
+  color: #fff;
+  font: inherit;
+  font-size: var(--text-meta, 12px);
+  letter-spacing: 0.24em;
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.error {
+  color: #ff6b6b;
+  font-size: var(--text-meta, 12px);
+}

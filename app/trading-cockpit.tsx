@@ -2,6 +2,7 @@
 
 import { Activity, CalendarDays, Crosshair, Eye, Gauge, NotebookPen, Pause, Pencil, Play, Radio, ShieldCheck, TriangleAlert, TrendingUp, Wifi, WifiOff } from "lucide-react";
 import { serverNow, useTradingState } from "./use-trading-state";
+import { weekByDay } from "../lib/trading-week";
 import type { TradingFreshness } from "../lib/trading-authority";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -200,27 +201,6 @@ function observedAge(at: string | null | undefined) {
 function observedValue(formatted: string, at: string | null | undefined) {
   const freshness = formatted === "—" ? null : observedAge(at);
   return freshness ? `${formatted} · ${freshness}` : formatted;
-}
-
-/** This week's closed-trade P&L by weekday (New York time), Monday to Friday. */
-function weekByDay(trades: Trade[], now = new Date()) {
-  const ny = (date: Date) => new Date(date.toLocaleString("en-US", { timeZone: "America/New_York" }));
-  const today = ny(now);
-  const monday = new Date(today);
-  monday.setHours(0, 0, 0, 0);
-  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
-  const days = ["MON", "TUE", "WED", "THU", "FRI"].map((label, index) => {
-    const start = new Date(monday);
-    start.setDate(monday.getDate() + index);
-    return { label, key: start.toDateString(), pnl: null as number | null, isToday: start.toDateString() === today.toDateString() };
-  });
-  for (const trade of trades) {
-    if (trade.status !== "CLOSED" || !trade.closedAt || trade.realizedPnl == null) continue;
-    const day = days.find((item) => item.key === ny(new Date(trade.closedAt!)).toDateString());
-    if (day) day.pnl = (day.pnl ?? 0) + trade.realizedPnl;
-  }
-  const total = days.reduce((sum, day) => sum + (day.pnl ?? 0), 0);
-  return { days, total };
 }
 
 function signed(value: number | null | undefined) {
@@ -476,7 +456,8 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
   }
 
   if (floating) {
-    const week = weekByDay(state?.recentTrades ?? []);
+    // THIS WEEK: calendar entries (signed-in JARVIS Cloud only) win for their day; other days use observed closes.
+    const weekFor = (calendarPnl: Record<string, number> | null) => weekByDay(state?.recentTrades ?? [], calendarPnl);
     const earnedTotal = earnedFeed.earned?.total ?? null;
     const todayPnl = state?.today.realizedPnl ?? null;
     const online = paired && Boolean(link?.online);
@@ -602,15 +583,20 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
                           <small>{state?.today.trades ?? 0} trade{state?.today.trades === 1 ? "" : "s"} · {state?.today.wins ?? 0}W {state?.today.losses ?? 0}L</small>
                         </div>
                       </div>
-                      <div className={fl.hudWeek}>
-                        <div className={fl.hudWeekTotal}><span>THIS WEEK</span><b className={tone(week.total)}>{signed(week.total)}</b></div>
-                        {week.days.map((day) => (
-                          <div key={day.label} className={`${fl.hudDay} ${day.isToday ? fl.hudDayToday : ""}`}>
-                            <span>{day.label}</span>
-                            <b className={tone(day.pnl)}>{day.pnl == null ? "—" : signed(day.pnl)}</b>
+                      {(() => {
+                        const week = weekFor(parts.dailyPnl);
+                        return (
+                          <div className={fl.hudWeek}>
+                            <div className={fl.hudWeekTotal}><span>THIS WEEK</span><b className={tone(week.total)}>{signed(week.total)}</b></div>
+                            {week.days.map((day) => (
+                              <div key={day.label} className={`${fl.hudDay} ${day.isToday ? fl.hudDayToday : ""}`} title={day.source === "CALENDAR" ? "From your trading calendar" : day.source === "OBSERVED" ? "From trades JARVIS observed closing" : undefined}>
+                                <span>{day.label}</span>
+                                <b className={tone(day.pnl)}>{day.pnl == null ? "—" : signed(day.pnl)}</b>
+                              </div>
+                            ))}
                           </div>
-                        ))}
-                      </div>
+                        );
+                      })()}
                       {parts.summary}
                       {!paired ? (
                         <div className={fl.pairRow}>

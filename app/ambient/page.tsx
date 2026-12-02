@@ -7,6 +7,7 @@ import JarvisLocalClock from "../jarvis-local-clock";
 import TradingCockpit from "../trading-cockpit";
 import LifeMode from "../life-mode";
 import FinanceMode from "../finance-mode";
+import FinanceLock from "../finance-lock";
 import RealEstateMode from "../real-estate-mode";
 import DomainGoals from "../domain-goals";
 import JarvisDock from "../jarvis-dock";
@@ -129,7 +130,9 @@ export default function AmbientPage() {
           </div>
         ) : mode === "finance" ? (
           <div className={fl.palette} style={{ position: "absolute", inset: 0 }}>
-            <FinanceMode />
+            <FinanceLock>
+              <FinanceMode />
+            </FinanceLock>
           </div>
         ) : mode === "realestate" ? (
           <div className={fl.palette} style={{ position: "absolute", inset: 0 }}>
