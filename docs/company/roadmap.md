@@ -13,7 +13,7 @@ Status words: **Done** (verified, with evidence) · **Running** (in daily use) �
 | 1.1 | Release 3: instrument identification and risk warnings | **Implemented** (`c2240e4`), stress-tested, waiting for the founder to install | Risk always calculated (entry–stop × point value × contracts); chart chip only raises SYMBOL CHECK; no warnings while a ticket is being edited; stale drafts show WAITING. Point-value table locked to CME specs by test (12 contracts); lifecycle stress test 120/120; "uncertain instrument → unverified" not built yet. Record: `docs/releases/2026-12-02-web-release3.md` |
 | 1.2 | Remaining observation and financial accuracy | **Partial** | Stage 02/03 regression suites exist. Open: GC/MGC reader root cause (C#, needs the PC's OCR snapshots), cloud vision key on the PC (D5) |
 | 1.3 | Desktop/mobile synchronization | **Implemented** (releases 1–2 installed) | Server authority, revisions, shared feed. Live validation pending (1.4) |
-| 1.4 | Live read-only validation | **Not started** | Needs the founder's normal trading sessions + Observer on the PC |
+| 1.4 | Live read-only validation | **Ready to start**: plan `../trading/live-validation.md`; Observer 1.2.0 building in CI | Needs: release 3 + Observer 1.2.0 installed (founder approval), then 5 trading days |
 | 1.5 | Reconcile historical trading data | **Not started** | Backup preserved (12,644 files); Stage 01 migration not applied; disputed records stay disputed |
 | 1.6 | Contextual evidence capture | **Partial** | Observer saves OCR snapshots/screenshots locally; no lifecycle linkage or annotation UI yet |
 | 1.7 | Observer release documentation | **Partial** | `docs/trading/observer-handover.md`, CI Windows builds; install/rollback doc per release still to write |
@@ -52,7 +52,7 @@ Status words: **Done** (verified, with evidence) · **Running** (in daily use) �
 | 4.3 | Independent Python workers | **Designed**; shadow mode before cutover |
 | 4.4 | Lead discovery and qualification | **Partial**: FSBO for-sale only, comps on every lead, dead leads replaced, wider county ring (founder rules 12/2) |
 | 4.5 | Automated QA | **Partial**: cloud listing check before delivery |
-| 4.6 | Reliable daily delivery | **Running** (from 12/3): list emailed to the founder by 6:45 weekdays; nothing to Annie until the founder says so |
+| 4.6 | Reliable daily delivery | **Running**: list to the founder by 6:45 weekdays; vetted leads to Annie's sheet + Gmail draft the founder sends (from 12/3) |
 | 4.7 | Track conversions and closings | **Partial**: Annie's sheet has call columns; paused while delivery to Annie is paused |
 | 4.8 | Revenue attribution | **Not started** (no fee agreement recorded) |
 | 4.9 | Continuous lead-quality improvement | **Not started** |
@@ -110,7 +110,7 @@ Status words: **Done** (verified, with evidence) · **Running** (in daily use) �
 | Verify pulse and learning crons on the PC | Open |
 | Phone numbers for leads without the PC | Deferred by founder (needs a paid authorized source) |
 | Using JARVIS with the laptop closed | Dropped by founder (12/2) |
-| Annie delivery | Paused by founder (list goes to Dwight) |
+| Annie delivery | **Back on** (12/3): Gmail draft Dwight sends; vetted leads only |
 | Twilio reminder | Dec 15 |
 
 **Open founder decisions:** always-on host and budget; Google Sheets write scope for Annie's sheet; when to resume Annie delivery; lead-worker cutover date after shadow mode; the trading strategy (2.5).
