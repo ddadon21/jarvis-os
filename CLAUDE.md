@@ -13,9 +13,23 @@ nightly Claude lead run (see `.claude/skills/nightly-lead-run`). Data lives in S
 - **No fake data.** Never invent balances, prices, leads, comps, ARV, scores, outcomes or revenue.
   Missing → show "—", NOT CONNECTED, NOT TRACKED, or STALE. Every number shows its source.
 - **No money movement, no offers, no contracts, no live trades** without Dwight's explicit approval.
-- Push only to branch `claude/vibrant-turing-xl9x8l`. Never force-push. No PRs unless asked.
+- **Branches (canonical: `docs/company/engineering/release-architecture.md`):** `claude/vibrant-turing-xl9x8l`
+  is **production** (Dwight's PC runs it); it moves only by an approved, tagged release (SOP-003). Work on
+  `development/*`, `feature/*`, `repair/*` or `docs/*`. Never push work to the branch checked out on the PC.
+  Never force-push. No PRs unless asked.
 - Don't put model names in commits or code. Don't commit secrets (`.env.local` stays local).
 - Internal IDs stay stable (e.g. agent `DEAL_FINDER` is displayed as "Lead Generator").
+
+## Company direction and standards
+- Long-term destination: `docs/company/directives/2026-12-02-master-directive.md` (founder, verbatim; never edit).
+  Controlling law still wins: Constitution → Executive Agreement → SOPs → approved directives.
+- What exists vs. is proposed: `docs/company/capability-registry.md` (keep it current; VERIFIED needs a date and evidence).
+- Live operations must not depend on Claude Code / Codex sessions or subscription limits; use deterministic code or
+  runtime model APIs with budgets (`docs/company/engineering/runtime-independence.md`).
+- Every significant recommendation states: the problem, why it matters to HJV, what already exists, what must change,
+  dependencies, cost, what could fail, how success is verified, and how to recover. Challenge needless complexity.
+- Trading strategy text in the repo is **unverified** until Dwight formalizes it; never treat it as authorization for
+  indicators, EAs or execution.
 
 ## Design standard (all modes)
 - One environment: black room, low deep-red glow, the JARVIS orb behind the content. Modes (Trading, Life,

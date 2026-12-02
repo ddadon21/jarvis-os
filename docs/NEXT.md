@@ -1,3 +1,5 @@
+> Long-term order and status: `docs/company/roadmap.md` (canonical). This file is the short-term queue only.
+
 # Next sessions (Dwight's list, updated Nov 28 2026 night)
 
 ## Done this session

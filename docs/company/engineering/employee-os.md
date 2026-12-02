@@ -1,0 +1,67 @@
+# Employee operating system: design plan
+
+**Status:** plan (founder-approved as the next major foundation after reliability and revenue stabilization). Not started.
+**Goal:** adding an employee means registering it (role, department, skills, tools, budget, schedule), not building a new system. Execution is durable and observable. The Floor shows only real work.
+
+## 1. What exists today (keep and migrate, don't rebuild)
+- Three agents (`SUPERVISOR`, `TRADING_OBSERVER`, `DEAL_FINDER`) with role prompts and tool scoping (`lib/workforce-agents.ts`), permission ceilings (`lib/jarvis-core.ts`), state and tasks inside a runtime JSON snapshot (`lib/jarvis-runtime.ts` → `jarvis_state_snapshots`).
+- A 24/7 loop (`workflows/jarvis-workforce-loop.ts`), approvals (`jarvis_approvals`), memory facts, runtime events, model routing (`lib/jarvis-models.ts`), and the Floor UI.
+- **Gap:** tasks live inside one JSON snapshot. That means no leases, attempts, dead-letter, dependencies, idempotency, per-employee cost, or performance history. A snapshot overwrite can lose work.
+
+## 2. Data model (Supabase; proposed)
+| Table | Contents |
+|---|---|
+| `hjv_departments` | id, name, mission, owner employee |
+| `hjv_employees` | id (keeps `SUPERVISOR`, `TRADING_OBSERVER`, `DEAL_FINDER`), display name, department, role, mission, status, authority level, schedule, model policy, monthly budget, known limitations |
+| `hjv_capabilities` | tools/integrations with state VERIFIED/CONFIGURED/DEGRADED (mirrors `docs/company/capability-registry.md`) |
+| `hjv_employee_capabilities` | which employee may use which tool, read/write |
+| `hjv_skills` | versioned procedures (purpose, inputs, steps, validation, outputs, failure conditions, escalation, permissions); linked to repo skill files |
+| `hjv_tasks` | id, objective, employee, priority, dependencies, deadline, required output, status (IDLE/ASSIGNED/WORKING/WAITING/BLOCKED/REVIEWING/AWAITING_APPROVAL/COMPLETED/FAILED/PAUSED), attempts, max_attempts, lease_owner, lease_expires_at, idempotency_key, approval_required, outcome |
+| `hjv_task_events` | append-only log: claimed, heartbeat, tool call, evidence, error, verification, approval, completion |
+| `hjv_evidence` | files/links/records a task produced, with source and hash |
+| `hjv_costs` | per task: model, tokens, dollars (from provider usage), duration |
+| `hjv_reviews` | performance and verification results per task/employee |
+| `jarvis_approvals` | existing; extended with task_id |
+
+## 3. Execution
+- **Worker loop:**
+  1. Claim the next runnable task with an atomic lease (`update … where lease_expires_at < now() returning`).
+  2. Heartbeat every 30 s.
+  3. Run the skill.
+  4. Write evidence and costs.
+  5. Release the lease.
+- An expired lease is re-claimable; `attempts > max_attempts` moves the task to dead-letter (FAILED + alert).
+- **Idempotency:** each side effect (email draft, sheet write, Supabase insert) carries the task's idempotency key, so retries never duplicate.
+- **Budgets:**
+  - The employee's monthly budget, and a per-task cap, are checked before each model call.
+  - Over budget → deterministic fallback or AWAITING_APPROVAL.
+- **Approvals:** actions in the Constitution's reserved list are never executed by a worker; they create an approval record and wait.
+- **Model routing:** the existing `lib/jarvis-models.ts`, extended with a per-employee policy (cheap/fast vs. deep). Deterministic skills declare "no model".
+- **Placement:** workers run on the always-on host; PC-only skills are claimed only by the PC device agent (`requires_device = 'dwight-pc'`).
+
+## 4. Chief of Staff
+- **What it is:** `SUPERVISOR` with an expanded skill set: decompose objectives into tasks, assign by capability, watch deadlines and blocked tasks, verify evidence before marking COMPLETED, and produce daily and weekly reports from the tables (numbers computed, narrative by model).
+- **What it cannot do:** approve its own reserved actions, or mark work done without evidence.
+
+## 5. Floor
+Reads `hjv_employees`, `hjv_tasks` and `hjv_task_events` only. An employee animates "working" only while it holds a live lease with a heartbeat younger than 60 s. Navigation and clicks never affect execution.
+
+## 6. Continuous improvement
+- Employees may open IMPROVEMENT tasks (recurring failure, slow step, cost spike) with evidence.
+- Experiments run as isolated challengers (e.g. a new scoring version on past batches).
+- Adoption requires a review record plus founder approval for anything in production.
+- Lessons are written to semantic/procedural memory (Supabase plus an Obsidian note), linked to the evidence.
+
+## 7. Phases and acceptance criteria
+| Phase | Delivers | Accepted when |
+|---|---|---|
+| D1 | Tables + migration of the 3 existing agents (no behavior change) | Existing loop runs unchanged; tasks visible in `hjv_tasks`; a task survives a server restart and a browser close |
+| D2 | Leases, heartbeats, retries, dead-letter, idempotency | Kill a worker mid-task → another resumes; a retried task produces no duplicate side effects |
+| D3 | Budgets + cost tracking + approvals link | Over-budget task falls back or waits; cost report per employee |
+| D4 | Chief of Staff delegation + daily report from records | One week of daily reports with every number traceable to a record |
+| D5 | Floor bound to real tasks | No animation without a live lease (tested) |
+
+## 8. Cost, risks, recovery
+- **Cost:** Supabase usage (small), worker host (see runtime-independence §4), model API spend under budgets.
+- **Risks:** migration loses snapshot tasks (mitigate: dual-write period, reconciliation); runaway retries (max attempts + dead-letter); model cost spikes (budgets).
+- **Recovery:** tables are append-mostly; the snapshot path stays as a fallback until D2 is accepted.
