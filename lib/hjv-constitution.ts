@@ -1,6 +1,6 @@
 import { JARVIS_BALANCED_GOVERNANCE, JARVIS_OPERATING_DOCTRINE } from "./jarvis-core-policy";
 
-export const HJV_CONSTITUTION_VERSION = "1.0";
+export const HJV_CONSTITUTION_VERSION = "1.1";
 export const HJV_EXECUTIVE_AGREEMENT_VERSION = "1.0";
 export const HJV_EXECUTIVE_SOP_VERSION = "1.0";
 
