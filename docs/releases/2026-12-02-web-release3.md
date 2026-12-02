@@ -1,7 +1,7 @@
 # Release record: web release 3 (candidate): Observer live defects D1–D4 (server side)
 
 **Status:** CANDIDATE, needs independent review (Codex) and founder approval.
-**Base:** production release 2 (`1e3d61a`). **Branch:** `repair/observer-live-defects`. **Commits:** `177ee94` (first fix), `97d3531` (review fixes), `4a21106` (re-review fixes; release candidate).
+**Base:** production release 2 (`1e3d61a`). **Branch:** `repair/observer-live-defects`. **Commits:** `177ee94` (first fix), `97d3531` (review fixes), `4a21106` (re-review fixes), `1060b4a` (single-reading rule; release candidate).
 **Proposed tag:** `release/web-2026.12.03-1`. **Creator:** engineering session (Claude). **Reviewer:** pending. **Approver:** founder.
 
 ## Evidence
@@ -37,6 +37,17 @@ The 5 new tests fail on `177ee94` and pass on `97d3531`. Node 190/190, TypeScrip
 
 Node 194/194; the new tests fail on `97d3531`. TypeScript, build OK.
 
+## Codex third review of `4a21106`: REJECT. Replaced by one rule in `1060b4a`
+Rather than patch carry-and-expire again, the chip rule is now: **the chart chip is evidence only for the screen reading it appears in** (same reading time, same ticket terms). Nothing carries between readings. With **one 45 s freshness window** for chip, warning, cockpit and Floor.
+| # | Finding | Sev. | Outcome |
+|---|---|---|---|
+| 1 | Chip reused after the ticket changed (4 → 8 → 4 contracts) and skipped a $500 warning at $450 | High | Impossible under the single-reading rule. Test: 4 → 8 → 4 uses the $500 estimate and warns |
+| 2 | FLAT + PREPARING dropped a fresh chip and warned falsely on the $5,000 estimate | High | A ticket ends only when none is on screen (status AND intent). Test: FLAT + PREPARING keeps $524, no warning at $1,000 |
+| 3 | 48 s hold: risk shown as current (45 s) but warning gated at 15 s | Medium | One 45 s window for everything. Test: chipless read at 4 s warns at once; held at 48 s still warns; at 50 s no warning and the display blanks |
+| — | (found in self-review) Floor showed a stale working order's risk | — | Floor uses the same 45 s reading rule (open positions keep initial risk) |
+
+Trade-off (deliberate): a frame where OCR misses the chip uses the estimate for that frame, so JARVIS may warn when unsure but never hides a real warning. Node 196/196; the 5 new tests fail on `4a21106`; TypeScript, build, screen check (5 modes, desktop+iPhone), browser: stale draft hides the warning, fresh working order shows it.
+
 ## Not in this release (needs the PC)
 - **D1 root cause** is in the C# reader (header/title symbol choice). Finding it needs the saved OCR snapshots on the PC (`%LOCALAPPDATA%\JarvisObserver`), and the fix is an Observer build and install (separate approval).
 - **D5 cloud vision unavailable:** check the AI provider keys in `.env.local` on the PC.
@@ -48,7 +59,7 @@ Node 194/194; the new tests fail on `97d3531`. TypeScript, build OK.
 - Real browser against the production build with the recorded reading posted to the local ingest (test secret, temporary checkpoint folder): readout shows `RISK · CHART -$524.00` and `SYMBOL CHECK · chart risk fits MGC, not GC · estimate $5,000` on desktop and phone (one line on phone, no overlap).
 
 ## Steps (after approval)
-On the PC: `git fetch origin`, `git merge --ff-only origin/repair/observer-live-defects` (head `4a21106`), `git push origin claude/vibrant-turing-xl9x8l`, `git tag release/web-2026.12.03-1`, `git push origin release/web-2026.12.03-1`, then start the launcher. Verify: while preparing an order, the readout's risk shows `RISK · CHART` with the chart's number, and no RISK LIMIT appears while the ticket is still being edited.
+On the PC: `git fetch origin`, `git merge --ff-only origin/repair/observer-live-defects` (head `1060b4a`), `git push origin claude/vibrant-turing-xl9x8l`, `git tag release/web-2026.12.03-1`, `git push origin release/web-2026.12.03-1`, then start the launcher. Verify: while preparing an order, the readout's risk shows `RISK · CHART` with the chart's number, and no RISK LIMIT appears while the ticket is still being edited.
 
 ## Rollback
 `git checkout release/web-2026.12.02-2`, then the launcher with `--rebuild`.
