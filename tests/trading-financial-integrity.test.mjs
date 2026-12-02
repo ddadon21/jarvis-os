@@ -8,6 +8,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as session from '../lib/trading-session.ts';
 import * as phase from '../lib/trading-phase.ts';
+import * as riskEvidence from '../lib/trading-risk-evidence.ts';
 import * as checkpoint from '../lib/trading-checkpoint.ts';
 import * as authority from '../lib/trading-authority.ts';
 import { confirmPositionSize, contractQuantity, estimatePnl, executionInstrument, executionPrice, latestObservedMetric, positionFinancials } from '../lib/trading-session.ts';
@@ -118,6 +119,7 @@ function buildRuntime(checkpoints = { readTradingCheckpoint: async () => null, w
     './trading-rules': { cachedTradingRules: () => rules, getTradingRules: async () => rules },
     './trading-store': { persistTradingTransition: async () => {} },
     './trading-phase': phase,
+    './trading-risk-evidence': riskEvidence,
     './trading-checkpoint': checkpoints,
     './trading-authority': authority,
   };

@@ -593,6 +593,15 @@
   font-weight:700;
   letter-spacing:.04em;
 }
+.trading-risk-mismatch{
+  display:block;
+  margin-top:4px;
+  font-size:8px;
+  line-height:1.35;
+  letter-spacing:.03em;
+  color:#ff8a8f;
+  overflow-wrap:anywhere;
+}
 @keyframes jarvisGuardrailPulse{
   0%,100%{transform:scale(.985);box-shadow:0 0 25px rgba(183,31,38,.15),inset 0 0 24px rgba(183,31,38,.08)}
   50%{transform:scale(1);box-shadow:0 0 42px rgba(225,53,60,.25),inset 0 0 30px rgba(183,31,38,.12)}

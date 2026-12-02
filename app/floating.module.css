@@ -439,3 +439,7 @@
 .hudGrid dt { font-size: 7.5px; }
 .hudGrid dd { font-size: 10.5px; }
 @media (max-width: 900px), (max-height: 520px) and (orientation: landscape) { .hudGrid { gap: 15px !important; } }
+
+/* Risk evidence disagreement (chart chip vs estimate): the symbol may be misread. */
+.hudFlag { margin: 8px 0 0; padding: 6px 0 0; border-top: 1px solid rgba(183, 31, 38, 0.35); font-size: 9px; line-height: 1.45; letter-spacing: 0.08em; color: #ff8a8f; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .hudFlag { margin-top: 4px; padding-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.04em; } }

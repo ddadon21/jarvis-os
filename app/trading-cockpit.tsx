@@ -97,6 +97,7 @@ type TradingState = {
     plannedRisk: number | null;
     plannedReward?: number | null;
     plannedRiskSource?: "CHART" | "ESTIMATED" | null;
+    riskMismatch?: { chartRisk: number; estimatedRisk: number; impliedPointValue: number | null; likelySymbol: string | null } | null;
     financials?: ReturnType<typeof positionFinancials>;
     activeAlert: {
       id: string;
@@ -361,6 +362,17 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
     ? observer.targets.map((target) => `${target.quantity} × ${number(target.price)}`).join(" / ")
     : number(observer?.targetPrice);
   const initialRr = financials?.initialRewardToRisk ?? null;
+  // Before a fill, risk comes from the reconciled evidence (chart chip over estimate, D2);
+  // an open position keeps its initial risk.
+  const riskLabel = status === "OPEN" ? "INIT. RISK" : guardrails?.plannedRiskSource === "CHART" ? "RISK · CHART" : "RISK EST.";
+  const riskValue = status === "OPEN" ? financials?.initialRisk ?? null : guardrails?.plannedRisk ?? null;
+  const mismatch = status === "OPEN" ? null : guardrails?.riskMismatch ?? null;
+  const plainDollars = (value: number) => "$" + Math.round(Math.abs(value)).toLocaleString("en-US");
+  const mismatchText = mismatch
+    ? mismatch.likelySymbol
+      ? `SYMBOL CHECK · chart risk fits ${mismatch.likelySymbol}, not ${observer?.symbol ?? "the read symbol"} · estimate ${plainDollars(mismatch.estimatedRisk)}`
+      : `RISK CHECK · using the chart · estimate ${plainDollars(mismatch.estimatedRisk)} disagrees`
+    : null;
   const activeAlert = liveStateFresh ? guardrails?.activeAlert ?? null : null;
 
   useEffect(() => {
@@ -508,11 +520,12 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
           <div><dt>NOW</dt><dd title={observer?.currentPriceSource}>{show ? hudValue(number(observer?.currentPrice), observer?.currentPriceAt) : "—"}</dd></div>
           <div><dt>STOP</dt><dd>{show ? number(observer?.stopPrice) : "—"}</dd></div>
           <div><dt>TGT</dt><dd>{show ? targetsText : "—"}</dd></div>
-          <div><dt>INIT. RISK</dt><dd>{show && financials?.initialRisk != null ? money(-financials.initialRisk) : "—"}</dd></div>
+          <div><dt>{riskLabel}</dt><dd>{show && riskValue != null ? money(-riskValue) : "—"}</dd></div>
           <div><dt>RWD</dt><dd>{show ? money(financials?.combinedTargetReward) : "—"}</dd></div>
           <div><dt>R:R</dt><dd>{rr}</dd></div>
           <div><dt>TYPE</dt><dd>{show ? (observer?.orderType ?? (status === "OPEN" ? "FILLED" : "—")) : "—"}</dd></div>
         </dl>
+        {show && mismatchText ? <p className={fl.hudFlag} role="status" title={mismatchText}>{mismatchText}</p> : null}
       </div>
     );
 
@@ -767,8 +780,8 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
             />
             <Metric label="READ CONF." value={showExecutionDetails ? `${confidence}%` : "—"} />
             <Metric
-              label="INITIAL RISK (EST.)"
-              value={showExecutionDetails && financials?.initialRisk != null ? money(-financials.initialRisk) : "—"}
+              label={status === "OPEN" ? "INITIAL RISK (EST.)" : riskLabel}
+              value={showExecutionDetails && riskValue != null ? money(-riskValue) : "—"}
             />
             <Metric
               label="REWARD $"
@@ -832,8 +845,9 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
               <b>{guardrails?.remainingTrades ?? "—"}</b>
             </div>
             <div>
-              <span>PLANNED RISK</span>
+              <span>PLANNED RISK{guardrails?.plannedRiskSource === "CHART" ? " · CHART" : guardrails?.plannedRiskSource === "ESTIMATED" ? " · EST." : ""}</span>
               <b>{guardrails?.plannedRisk == null ? "—" : money(guardrails.plannedRisk)}</b>
+              {mismatchText ? <small className="trading-risk-mismatch" role="status">{mismatchText}</small> : null}
             </div>
             <div>
               <span>RISK TARGET</span>

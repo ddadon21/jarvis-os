@@ -13,7 +13,11 @@ export const OBSERVER_PHASES: readonly ObserverPhase[] = ["WAITING", "PREPARING_
 /** How long a fresh fill is shown as ORDER_FILLED before TRADE_IN_PROGRESS. */
 export const ORDER_FILLED_HOLD_MS = 4_000;
 
+/** A draft ticket last seen longer ago than this is not "being prepared now" (D4). */
+export const PREPARING_STALE_MS = 45_000;
+
 export type PhaseInput = {
+  observedAt?: string | null;
   status?: "FLAT" | "PENDING" | "OPEN" | "UNKNOWN" | null;
   intentState?: "NONE" | "PREPARING" | "ORDER_WORKING" | "POSITION_OPEN" | "UNKNOWN" | null;
   filledAt?: string | null;
@@ -26,7 +30,11 @@ export function observerPhase(observer: PhaseInput | null | undefined, now: numb
     return Number.isFinite(filled) && now - filled >= 0 && now - filled < ORDER_FILLED_HOLD_MS ? "ORDER_FILLED" : "TRADE_IN_PROGRESS";
   }
   if (observer.status === "PENDING" || observer.intentState === "ORDER_WORKING") return "PENDING_ORDER";
-  if (observer.intentState === "PREPARING") return "PREPARING_ORDER";
+  if (observer.intentState === "PREPARING") {
+    // A ticket on screen is momentary; an old reading of one says nothing about now.
+    const seen = Date.parse(observer.observedAt ?? "");
+    return Number.isFinite(seen) && now - seen > PREPARING_STALE_MS ? "WAITING" : "PREPARING_ORDER";
+  }
   return "WAITING";
 }
 

@@ -2,12 +2,13 @@ import { getCache } from "./runtime-cache";
 import { appendRuntimeEvent, createRuntimeEvent } from "./jarvis-runtime";
 import { notifySoon } from "./notify";
 import {
-  confirmPositionSize, contractQuantity, estimatePnl, executionPrice, latestObservedMetric, positionFinancials, sessionDay,
+  confirmPositionSize, contractQuantity, estimatePnl, executionPrice, latestObservedMetric, pointValue, positionFinancials, sessionDay,
   type ExecutionTarget, type ObservationSource, type ObservedMetric, type SizeCandidate,
 } from "./trading-session";
 import { cachedTradingRules, getTradingRules } from "./trading-rules";
 import { persistTradingTransition } from "./trading-store";
 import { gateOpenRead, nextFilledAt, type OpenCandidate } from "./trading-phase";
+import { draftKey, reconcileRisk, riskAlertReady, trackDraft, type DraftTrack, type RiskMismatch } from "./trading-risk-evidence";
 import { readTradingCheckpoint, writeTradingCheckpoint } from "./trading-checkpoint";
 import type { ScreenProtectiveOrder } from "./trading-frame";
 import {
@@ -46,6 +47,10 @@ export type TradingGuardrailState = {
   plannedReward?: number | null;
   /** CHART: read from TradingView's bracket chips. ESTIMATED: computed from prices and point value. */
   plannedRiskSource?: "CHART" | "ESTIMATED" | null;
+  /** Chart risk chip and estimate disagree (the chart value is used); may mean the symbol was misread. */
+  riskMismatch?: RiskMismatch | null;
+  /** The draft ticket being prepared and since when it has held still (risk alerts wait for it). */
+  draft?: DraftTrack | null;
   financials?: ReturnType<typeof positionFinancials>;
   activeAlert: TradingRuleAlert | null;
   eventsToday: TradingRuleAlert[];
@@ -860,10 +865,21 @@ function buildGuardrails(
       : targets,
     targets,
   }, rules.pointValues);
-  const plannedRisk = financials.initialRisk;
-  const plannedReward = financials.combinedTargetReward;
-  const plannedRiskSource = plannedRisk != null ? "ESTIMATED" as const : null;
   const preparing = observer.intentState === "PREPARING" || observer.status === "PENDING";
+  const working = observer.status === "PENDING" || observer.intentState === "ORDER_WORKING";
+  // Before a fill, TradingView's risk chip is the platform's own number for the real
+  // instrument; it wins over our estimate, and a disagreement is flagged (D1, D2). An open
+  // position keeps its initial risk (the chip then reflects the current stop, not the plan).
+  const evidence = observer.status === "OPEN"
+    ? { risk: financials.initialRisk, source: financials.initialRisk == null ? null : "ESTIMATED" as const, mismatch: null }
+    : reconcileRisk({
+      symbol: observer.symbol, quantity: observer.quantity, entryPrice: observer.entryPrice, stopPrice: observer.stopPrice,
+      chartRisk: observer.riskUsd, estimatedRisk: financials.initialRisk, pointValueOf: (symbol) => pointValue(symbol, rules.pointValues),
+    });
+  const plannedRisk = evidence.risk;
+  const plannedReward = financials.combinedTargetReward;
+  const plannedRiskSource = evidence.source;
+  const draft = preparing && !working ? trackDraft(previous?.draft, draftKey(observer), observedAt) : null;
   let activeAlert: TradingRuleAlert | null = null;
 
   if (preparing && todayTradeCount >= maxTradesPerDay) {
@@ -879,13 +895,15 @@ function buildGuardrails(
       tradeNumber: todayTradeCount + 1,
       plannedRisk,
     };
-  } else if (preparing && plannedRisk != null && plannedRisk > riskTargetDollars) {
+  } else if (preparing && plannedRisk != null && plannedRisk > riskTargetDollars
+    // D3: a ticket still being edited is not an order; wait for it to hold still or be placed.
+    && riskAlertReady({ working, draft, at: observedAt })) {
     activeAlert = {
       id: `${sessionDay(observedAt)}:RISK_LIMIT:${Math.round(plannedRisk)}`,
       rule: "RISK_LIMIT",
       severity: "WARNING",
       title: "RISK LIMIT",
-      message: `Planned risk is about ${Math.round(plannedRisk)}. Your current risk target is ${riskTargetDollars}.`,
+      message: `Planned risk is about ${Math.round(plannedRisk)} (${plannedRiskSource === "CHART" ? "from the chart" : "estimated"}). Your current risk target is ${riskTargetDollars}.`,
       observedAt,
       symbol: observer.symbol,
       side: observer.side,
@@ -905,6 +923,8 @@ function buildGuardrails(
     plannedRisk,
     plannedReward,
     plannedRiskSource,
+    riskMismatch: evidence.mismatch,
+    draft,
     financials,
     activeAlert,
     eventsToday: eventsToday.slice(-50),
