@@ -511,6 +511,10 @@ export function mergeSemanticWithPrevious(
   if (!samePhase) return frame;
   // Changed non-null facts are authoritative (including partial size and moved
   // stops). Richness is not a reason to overwrite a new quantity with an old one.
+  const same = <T,>(value: T | null | undefined, prior: T | null | undefined) => (value ?? prior) === prior;
+  const sameTicket = frame.symbol === previous.symbol && same(frame.quantity, previous.quantity) && same(frame.entryPrice, previous.entryPrice)
+    && same(frame.stopPrice, previous.stopPrice) && same(frame.side, previous.side);
+  const sameTarget = same(frame.targetPrice, previous.targetPrice);
 
   return {
     ...frame,
@@ -523,8 +527,11 @@ export function mergeSemanticWithPrevious(
     // Current price and P&L are live measurements, never carried forward.
     stopPrice: frame.stopPrice ?? previous.stopPrice,
     targetPrice: frame.targetPrice ?? previous.targetPrice,
-    riskUsd: frame.riskUsd ?? previous.riskUsd ?? null,
-    rewardUsd: frame.rewardUsd ?? previous.rewardUsd ?? null,
+    // The chart's bracket chips belong to one ticket: carry them only while the ticket
+    // is unchanged (same size, entry, stop and target). A resize or stop edit is a new
+    // ticket whose chip has not been read yet (review finding, release 3).
+    riskUsd: frame.riskUsd ?? (sameTicket ? previous.riskUsd ?? null : null),
+    rewardUsd: frame.rewardUsd ?? (sameTicket && sameTarget ? previous.rewardUsd ?? null : null),
     evidence: [...frame.evidence, ...previous.evidence].filter((item, index, all) => all.indexOf(item) === index).slice(0, 8),
   };
 }

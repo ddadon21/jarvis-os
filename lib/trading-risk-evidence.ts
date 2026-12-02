@@ -77,22 +77,50 @@ export function reconcileRisk(input: {
   };
 }
 
-export type DraftTrack = { key: string; since: string };
+/** A chart chip counts only while this fresh, measured from the reading that saw it. */
+export const CHIP_FRESH_MS = 45_000;
+/** A gap between ticket readings longer than this restarts the stability timer. */
+export const DRAFT_GAP_MS = 15_000;
 
 /** Identity of a draft ticket: anything that changes the planned risk starts a new draft. */
 export function draftKey(o: { symbol: string | null; side: string | null; quantity: number | null; entryPrice: number | null; stopPrice: number | null }): string {
   return [o.symbol, o.side, o.quantity, o.entryPrice, o.stopPrice].map((v) => v ?? "").join("|");
 }
 
-export function trackDraft(previous: DraftTrack | null | undefined, key: string | null, at: string): DraftTrack | null {
-  if (!key) return null;
-  return previous?.key === key ? previous : { key, since: at };
+/**
+ * The chart chip is evidence for one ticket only: it must have been read on the ticket
+ * now on screen (same key) and recently. Anything else is not chart evidence.
+ */
+export function chipUsable(chip: { riskUsd?: number | null; riskUsdKey?: string | null; riskUsdAt?: string | null }, currentKey: string, at: string): boolean {
+  if (chip.riskUsd == null || !chip.riskUsdKey || chip.riskUsdKey !== currentKey) return false;
+  const age = Date.parse(at) - Date.parse(chip.riskUsdAt ?? "");
+  return Number.isFinite(age) && age >= 0 && age <= CHIP_FRESH_MS;
 }
 
-/** A risk alert needs a working order, or a draft that held still long enough. */
-export function riskAlertReady(input: { working: boolean; draft: DraftTrack | null; at: string }): boolean {
+export type DraftTrack = { key: string; since: string; lastReadAt: string; reads: number };
+
+/**
+ * Track a draft ticket across READINGS of it (the observer's own reading time), not
+ * uploads: a re-sent old reading does not advance the timer, and a gap between
+ * readings longer than DRAFT_GAP_MS starts it again.
+ */
+export function trackDraft(previous: DraftTrack | null | undefined, key: string | null, readAt: string | null): DraftTrack | null {
+  if (!key || !readAt) return null;
+  const read = Date.parse(readAt);
+  if (!Number.isFinite(read)) return null;
+  if (previous?.key === key && previous.lastReadAt) {
+    const last = Date.parse(previous.lastReadAt);
+    if (read <= last) return previous; // same or older reading: nothing new seen
+    if (read - last <= DRAFT_GAP_MS) return { key, since: previous.since, lastReadAt: readAt, reads: (previous.reads ?? 1) + 1 };
+  }
+  return { key, since: readAt, lastReadAt: readAt, reads: 1 };
+}
+
+/** A risk alert needs a working order, or a draft seen unchanged in 2+ readings spanning DRAFT_STABLE_MS. */
+export function riskAlertReady(input: { working: boolean; draft: DraftTrack | null }): boolean {
   if (input.working) return true;
-  if (!input.draft) return false;
-  const held = Date.parse(input.at) - Date.parse(input.draft.since);
+  const draft = input.draft;
+  if (!draft || (draft.reads ?? 1) < 2) return false;
+  const held = Date.parse(draft.lastReadAt) - Date.parse(draft.since);
   return Number.isFinite(held) && held >= DRAFT_STABLE_MS;
 }

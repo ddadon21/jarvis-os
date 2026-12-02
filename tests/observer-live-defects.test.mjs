@@ -104,3 +104,66 @@ test('D4: a draft last seen hours ago is not shown as an order being prepared no
   assert.equal(phase.observerPhase({ ...observer, observedAt: null }, now), 'PREPARING_ORDER', 'legacy reads without a time keep their phase');
   assert.equal(phase.observerPhase({ status: 'PENDING', intentState: 'ORDER_WORKING', observedAt: '2026-12-02T02:17:58Z' }, now), 'PENDING_ORDER', 'a working order stays an order; its freshness shows separately');
 });
+
+/* ---------------- independent review (Codex) of 177ee94: regressions ---------------- */
+import * as frames from '../lib/trading-frame.ts';
+
+const mgcTicket = { ...recorded, symbol: 'MGC', riskUsd: 524 };
+
+test('review #1: a chart chip read on one ticket never prices another (GC working order after an MGC ticket)', async () => {
+  const runtime = buildRuntime(1000);
+  await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(0), observer: mgcTicket });
+  // The next read is a GC working order; the chip field is omitted, so the runtime carries the old $524.
+  const { riskUsd: _omitted, ...gcOrder } = { ...recorded, symbol: 'GC', status: 'PENDING', intentState: 'ORDER_WORKING' };
+  const s = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(2), observer: gcOrder });
+  assert.equal(s.guardrails.plannedRisk, 5000, 'the GC estimate, not the MGC ticket chip');
+  assert.equal(s.guardrails.plannedRiskSource, 'ESTIMATED');
+  assert.equal(s.guardrails.riskMismatch, null, 'no SYMBOL CHECK from another ticket\'s chip');
+  assert.equal(s.guardrails.activeAlert?.rule, 'RISK_LIMIT', 'the real $5,000 risk is warned at a $1,000 target');
+});
+
+test('review #1: a resize or stop edit does not inherit the old ticket chip in the frame merge', () => {
+  const seenAt = '2026-12-02T15:00:00.000Z';
+  const previous = { ...recorded, status: 'PENDING', intentState: 'PREPARING', symbol: 'MGC', riskUsd: 524, observedAt: seenAt, detailsObservedAt: seenAt, evidence: [] };
+  const read = (changes) => frames.normalizeFrameRead({ positionStatus: 'PENDING', intentState: 'PREPARING', symbol: 'MGC', side: 'LONG', quantity: 4, orderType: 'STOP', entryPrice: 3649.5, stopPrice: 3637, confidence: 0.9, evidence: [], ...changes });
+  const later = '2026-12-02T15:00:02.000Z';
+  assert.equal(frames.mergeSemanticWithPrevious(read({}), previous, later).riskUsd, 524, 'same ticket keeps its chip');
+  assert.equal(frames.mergeSemanticWithPrevious(read({ quantity: 8 }), previous, later).riskUsd, null, 'resize: chip not carried');
+  assert.equal(frames.mergeSemanticWithPrevious(read({ stopPrice: 3630 }), previous, later).riskUsd, null, 'stop edit: chip not carried');
+});
+
+test('review #1: a chip older than 45 s is not chart evidence, even on the same ticket', async () => {
+  const runtime = buildRuntime(1000);
+  const first = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(0), observer: { ...recorded, status: 'PENDING', intentState: 'ORDER_WORKING' } });
+  assert.equal(first.guardrails.plannedRiskSource, 'CHART');
+  // An inconclusive upload re-sends the previous reading with its original stamps, 60 s later.
+  const resent = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(60), observer: { ...first.observer } });
+  assert.equal(resent.guardrails.plannedRiskSource, 'ESTIMATED', 'old chip no longer counts');
+  assert.equal(resent.guardrails.plannedRisk, 5000);
+});
+
+test('review #2: UNKNOWN + ORDER_WORKING is a working order for alerts too (same predicate as the phase)', async () => {
+  const runtime = buildRuntime(500);
+  const s = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(0), observer: { ...mgcTicket, status: 'UNKNOWN', intentState: 'ORDER_WORKING' } });
+  assert.equal(phase.observerPhase(s.observer, Date.parse(at(0))), 'PENDING_ORDER');
+  assert.equal(s.guardrails.activeAlert?.rule, 'RISK_LIMIT', '$524 over a $500 target is warned');
+});
+
+test('review #3: re-sent old readings do not complete the 10 s draft timer; gaps restart it', async () => {
+  const runtime = buildRuntime(500);
+  const draft = { ...mgcTicket, status: 'UNKNOWN', intentState: 'PREPARING' };
+  const first = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(0), observer: draft });
+  for (const secs of [4, 8, 11, 14]) {
+    const s = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(secs), observer: { ...first.observer } });
+    assert.equal(s.guardrails.activeAlert, null, `one real reading, re-sent at ${secs}s: no alert`);
+  }
+  // A fresh confirming reading 15 s after the first: now it is a stable draft.
+  const confirmed = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(15), observer: draft });
+  assert.equal(confirmed.guardrails.activeAlert?.rule, 'RISK_LIMIT');
+
+  const other = buildRuntime(500);
+  await other.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(0), observer: draft });
+  const afterGap = await other.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(30), observer: draft });
+  assert.equal(afterGap.guardrails.activeAlert, null, 'a 30 s evidence gap restarts the timer');
+  assert.equal(afterGap.guardrails.draft.reads, 1);
+});

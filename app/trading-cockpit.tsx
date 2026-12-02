@@ -366,7 +366,10 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
   // an open position keeps its initial risk.
   const riskLabel = status === "OPEN" ? "INIT. RISK" : guardrails?.plannedRiskSource === "CHART" ? "RISK · CHART" : "RISK EST.";
   const riskValue = status === "OPEN" ? financials?.initialRisk ?? null : guardrails?.plannedRisk ?? null;
-  const mismatch = status === "OPEN" ? null : guardrails?.riskMismatch ?? null;
+  // A planned risk is about the ticket on screen now: once the reading is stale (phase
+  // WAITING, or no fresh frames) the strip shows "—" and no symbol suggestion.
+  const riskCurrent = status === "OPEN" || showExecutionDetails;
+  const mismatch = status === "OPEN" || !showExecutionDetails ? null : guardrails?.riskMismatch ?? null;
   const plainDollars = (value: number) => "$" + Math.round(Math.abs(value)).toLocaleString("en-US");
   const mismatchText = mismatch
     ? mismatch.likelySymbol
@@ -845,8 +848,8 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
               <b>{guardrails?.remainingTrades ?? "—"}</b>
             </div>
             <div>
-              <span>PLANNED RISK{guardrails?.plannedRiskSource === "CHART" ? " · CHART" : guardrails?.plannedRiskSource === "ESTIMATED" ? " · EST." : ""}</span>
-              <b>{guardrails?.plannedRisk == null ? "—" : money(guardrails.plannedRisk)}</b>
+              <span>PLANNED RISK{riskCurrent && guardrails?.plannedRiskSource === "CHART" ? " · CHART" : riskCurrent && guardrails?.plannedRiskSource === "ESTIMATED" ? " · EST." : ""}</span>
+              <b>{!riskCurrent || guardrails?.plannedRisk == null ? "—" : money(guardrails.plannedRisk)}</b>
               {mismatchText ? <small className="trading-risk-mismatch" role="status">{mismatchText}</small> : null}
             </div>
             <div>

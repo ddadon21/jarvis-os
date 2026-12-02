@@ -8,7 +8,7 @@ import {
 import { cachedTradingRules, getTradingRules } from "./trading-rules";
 import { persistTradingTransition } from "./trading-store";
 import { gateOpenRead, nextFilledAt, type OpenCandidate } from "./trading-phase";
-import { draftKey, reconcileRisk, riskAlertReady, trackDraft, type DraftTrack, type RiskMismatch } from "./trading-risk-evidence";
+import { chipUsable, draftKey, reconcileRisk, riskAlertReady, trackDraft, type DraftTrack, type RiskMismatch } from "./trading-risk-evidence";
 import { readTradingCheckpoint, writeTradingCheckpoint } from "./trading-checkpoint";
 import type { ScreenProtectiveOrder } from "./trading-frame";
 import {
@@ -68,6 +68,9 @@ export type TradingObserverState = {
   targetPrice: number | null;
   /** Dollars at risk / to target as printed on the chart's bracket chips (positive). */
   riskUsd?: number | null;
+  /** When the risk chip was read and the ticket it was read on (see bindChartChip). */
+  riskUsdAt?: string | null;
+  riskUsdKey?: string | null;
   rewardUsd?: number | null;
   openPnl: number | null;
   confidence: number;
@@ -511,7 +514,10 @@ function buildState(input: TradingObservationInput, previous: TradingRuntimeStat
   const priorAccount = previous?.account;
   const rules = cachedTradingRules();
   const connection = input.connection ?? priorAccount?.connection ?? "DISCONNECTED";
-  const observer = normalizeObserver(input.observer, previous?.observer, connection === "OBSERVING" ? observedAt : null);
+  const observer = bindChartChip(
+    normalizeObserver(input.observer, previous?.observer, connection === "OBSERVING" ? observedAt : null),
+    input.observer, previous?.observer,
+  );
 
   const staged = observer.status === "PENDING" || (observer.intentState === "PREPARING" && observer.status !== "OPEN");
   const priorStagedSince = previous?.stagedSince ?? null;
@@ -838,6 +844,23 @@ function normalizeObserver(
   };
 }
 
+/**
+ * Record which ticket the risk chip was read on, and when. A chip read in this observation
+ * is stamped with this reading; a re-sent reading keeps its original stamp; a value carried
+ * from before keeps the old stamp and ticket, so it stops counting once the ticket changes
+ * or the stamp ages out (review finding, release 3).
+ */
+function bindChartChip(
+  next: TradingObserverState,
+  input: TradingObservationInput["observer"],
+  prior: TradingObserverState | undefined,
+): TradingObserverState {
+  if (next.riskUsd == null) return { ...next, riskUsdAt: null, riskUsdKey: null };
+  if (input && typeof input.riskUsdAt === "string") return { ...next, riskUsdAt: input.riskUsdAt, riskUsdKey: input.riskUsdKey ?? null };
+  if (input && typeof input.riskUsd === "number") return { ...next, riskUsdAt: next.observedAt, riskUsdKey: draftKey(next) };
+  return { ...next, riskUsdAt: prior?.riskUsdAt ?? null, riskUsdKey: prior?.riskUsdKey ?? null };
+}
+
 function buildGuardrails(
   observer: TradingObserverState,
   todayEntries: JournalTrade[],
@@ -865,8 +888,9 @@ function buildGuardrails(
       : targets,
     targets,
   }, rules.pointValues);
-  const preparing = observer.intentState === "PREPARING" || observer.status === "PENDING";
+  // One definition of a working order, shared with the PENDING_ORDER phase.
   const working = observer.status === "PENDING" || observer.intentState === "ORDER_WORKING";
+  const preparing = observer.intentState === "PREPARING" || working;
   // Before a fill, TradingView's risk chip is the platform's own number for the real
   // instrument; it wins over our estimate, and a disagreement is flagged (D1, D2). An open
   // position keeps its initial risk (the chip then reflects the current stop, not the plan).
@@ -874,12 +898,13 @@ function buildGuardrails(
     ? { risk: financials.initialRisk, source: financials.initialRisk == null ? null : "ESTIMATED" as const, mismatch: null }
     : reconcileRisk({
       symbol: observer.symbol, quantity: observer.quantity, entryPrice: observer.entryPrice, stopPrice: observer.stopPrice,
-      chartRisk: observer.riskUsd, estimatedRisk: financials.initialRisk, pointValueOf: (symbol) => pointValue(symbol, rules.pointValues),
+      chartRisk: chipUsable(observer, draftKey(observer), observedAt) ? observer.riskUsd : null, estimatedRisk: financials.initialRisk, pointValueOf: (symbol) => pointValue(symbol, rules.pointValues),
     });
   const plannedRisk = evidence.risk;
   const plannedReward = financials.combinedTargetReward;
   const plannedRiskSource = evidence.source;
-  const draft = preparing && !working ? trackDraft(previous?.draft, draftKey(observer), observedAt) : null;
+  // The timer runs on the observer's own reading time, so a re-sent old reading adds nothing.
+  const draft = preparing && !working ? trackDraft(previous?.draft, draftKey(observer), observer.observedAt) : null;
   let activeAlert: TradingRuleAlert | null = null;
 
   if (preparing && todayTradeCount >= maxTradesPerDay) {
@@ -897,7 +922,7 @@ function buildGuardrails(
     };
   } else if (preparing && plannedRisk != null && plannedRisk > riskTargetDollars
     // D3: a ticket still being edited is not an order; wait for it to hold still or be placed.
-    && riskAlertReady({ working, draft, at: observedAt })) {
+    && riskAlertReady({ working, draft })) {
     activeAlert = {
       id: `${sessionDay(observedAt)}:RISK_LIMIT:${Math.round(plannedRisk)}`,
       rule: "RISK_LIMIT",

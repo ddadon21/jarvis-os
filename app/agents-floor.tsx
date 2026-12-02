@@ -1055,6 +1055,9 @@ function PriceChart({ ticks, observer }: { ticks: Tick[]; observer: ObserverRead
 function TradingSessionScreen({ state, earned }: { state: TradingSnapshot | null; earned: EarnedFeed }) {
   const today = state?.today;
   const guard = state?.guardrails;
+  // Planned risk belongs to the ticket on screen now; a stale draft (phase WAITING) shows "—".
+  const riskPhase = state?.observer ? (state.observer.phase ?? observerPhase(state.observer)) : "WAITING";
+  const plannedRisk = riskPhase === "WAITING" ? null : guard?.plannedRisk ?? null;
   const trades = [...(state?.openTrades ?? []), ...(state?.recentTrades ?? [])]
     .sort((a, b) => Date.parse(b.closedAt ?? b.openedAt) - Date.parse(a.closedAt ?? a.openedAt))
     .slice(0, 7);
@@ -1074,7 +1077,7 @@ function TradingSessionScreen({ state, earned }: { state: TradingSnapshot | null
       {guard ? (
         <div className={styles.guardRow}>
           <span>RULE · {guard.todayTradeCount}/{guard.rules.maxTradesPerDay} TRADES USED</span>
-          <span>RISK {guard.plannedRisk == null ? "—" : "$" + Math.round(guard.plannedRisk)} / ${guard.rules.riskTargetDollars}</span>
+          <span>RISK {plannedRisk == null ? "—" : "$" + Math.round(plannedRisk)} / ${guard.rules.riskTargetDollars}</span>
         </div>
       ) : null}
       <label className={styles.screenLabel}>RECENT TRADES</label>
