@@ -1,7 +1,7 @@
 # Release record: web release 3 (candidate): Observer live defects D1–D4 (server side)
 
 **Status:** CANDIDATE, needs independent review (Codex) and founder approval.
-**Base:** production release 2 (`1e3d61a`). **Branch:** `repair/observer-live-defects`. **Commit:** `177ee94`.
+**Base:** production release 2 (`1e3d61a`). **Branch:** `repair/observer-live-defects`. **Commits:** `177ee94` (first fix), `97d3531` (review fixes; release candidate).
 **Proposed tag:** `release/web-2026.12.03-1`. **Creator:** engineering session (Claude). **Reviewer:** pending. **Approver:** founder.
 
 ## Evidence
@@ -17,6 +17,17 @@ Founder's `/api/trading/state`, 2026-12-02 (authority revision 533, Observer 1.1
 
 The new runtime tests fail on production `1e3d61a` (4 of 6; the other 2 test the new module) and pass on `177ee94`.
 
+## Independent review (Codex) of `177ee94`: REJECT. Fixed in `97d3531`
+| # | Finding | Sev. | Fix |
+|---|---|---|---|
+| 1 | A prior ticket's chip could price the current ticket (carried in the frame merge and the runtime): a GC working order showed the MGC $524, suggested SYMBOL CHECK and skipped a real warning | High | Chip bound to the ticket it was read on (`riskUsdKey`) and its reading time (`riskUsdAt`); counts only for the same ticket within 45 s; the merge no longer carries it across a resize/stop edit. Tests: cross-ticket GC order, merge resize/stop edit, 60 s-old chip |
+| 2 | `UNKNOWN + ORDER_WORKING` showed PENDING_ORDER but skipped RISK LIMIT | High | One working-order rule for phase and alerts. Test: UNKNOWN + ORDER_WORKING alerts |
+| 3 | Re-sent readings (inconclusive uploads) completed the 10 s draft timer | Medium | Timer runs on the observer's reading time; needs 2+ readings spanning 10 s; restarts after a 15 s gap. Test: re-sent reading at 4-14 s does not alert; fresh confirm does; 30 s gap restarts |
+| 4 | Stale planned risk and symbol suggestion shown while WAITING | Medium | Cockpit strip and the Floor show "—" and no suggestion when the reading is stale |
+| — | `npm test` needs `--experimental-strip-types` on Node 22.17 | Note | Added to the test script |
+
+The 5 new tests fail on `177ee94` and pass on `97d3531`. Node 190/190, TypeScript, build, screen check 5 modes desktop+iPhone (overflow 0, no errors), real browser: GC order after MGC ticket shows `RISK EST. -$5,000`, RISK LIMIT, no symbol check.
+
 ## Not in this release (needs the PC)
 - **D1 root cause** is in the C# reader (header/title symbol choice). Finding it needs the saved OCR snapshots on the PC (`%LOCALAPPDATA%\JarvisObserver`), and the fix is an Observer build and install (separate approval).
 - **D5 cloud vision unavailable:** check the AI provider keys in `.env.local` on the PC.
@@ -28,7 +39,7 @@ The new runtime tests fail on production `1e3d61a` (4 of 6; the other 2 test the
 - Real browser against the production build with the recorded reading posted to the local ingest (test secret, temporary checkpoint folder): readout shows `RISK · CHART -$524.00` and `SYMBOL CHECK · chart risk fits MGC, not GC · estimate $5,000` on desktop and phone (one line on phone, no overlap).
 
 ## Steps (after approval)
-On the PC: `git fetch origin`, `git merge --ff-only origin/repair/observer-live-defects`, `git push origin claude/vibrant-turing-xl9x8l`, `git tag release/web-2026.12.03-1`, `git push origin release/web-2026.12.03-1`, then start the launcher. Verify: while preparing an order, the readout's risk shows `RISK · CHART` with the chart's number, and no RISK LIMIT appears while the ticket is still being edited.
+On the PC: `git fetch origin`, `git merge --ff-only origin/repair/observer-live-defects` (head `97d3531`), `git push origin claude/vibrant-turing-xl9x8l`, `git tag release/web-2026.12.03-1`, `git push origin release/web-2026.12.03-1`, then start the launcher. Verify: while preparing an order, the readout's risk shows `RISK · CHART` with the chart's number, and no RISK LIMIT appears while the ticket is still being edited.
 
 ## Rollback
 `git checkout release/web-2026.12.02-2`, then the launcher with `--rebuild`.
