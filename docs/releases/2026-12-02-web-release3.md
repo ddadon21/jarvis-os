@@ -1,7 +1,7 @@
 # Release record: web release 3 (candidate): Observer live defects D1–D4 (server side)
 
 **Status:** CANDIDATE, needs independent review (Codex) and founder approval.
-**Base:** production release 2 (`1e3d61a`). **Branch:** `repair/observer-live-defects`. **Commits:** `177ee94` (first fix), `97d3531` (review fixes; release candidate).
+**Base:** production release 2 (`1e3d61a`). **Branch:** `repair/observer-live-defects`. **Commits:** `177ee94` (first fix), `97d3531` (review fixes), `4a21106` (re-review fixes; release candidate).
 **Proposed tag:** `release/web-2026.12.03-1`. **Creator:** engineering session (Claude). **Reviewer:** pending. **Approver:** founder.
 
 ## Evidence
@@ -28,6 +28,15 @@ The new runtime tests fail on production `1e3d61a` (4 of 6; the other 2 test the
 
 The 5 new tests fail on `177ee94` and pass on `97d3531`. Node 190/190, TypeScript, build, screen check 5 modes desktop+iPhone (overflow 0, no errors), real browser: GC order after MGC ticket shows `RISK EST. -$5,000`, RISK LIMIT, no symbol check.
 
+## Codex re-review of `97d3531`: REJECT. Fixed in `4a21106`
+| # | Finding | Sev. | Fix and test |
+|---|---|---|---|
+| 1 | Frame merge carried the chip without its read time; the route forwarded it and the runtime restamped it, so an expired $524 chip kept suppressing a $5,000 warning | High | Merge carries the chip only with its original `riskUsdAt`/`riskUsdKey` (none = not carried); the route forwards them; the runtime keeps them. Tests: merge keeps read time; route forwards it; 48 s replay warns |
+| 2 | A chip survived FLAT and priced a new ticket with identical terms | High | Chip cleared when the ticket ends (FLAT or no order); never bound on an open position. Test: $400 chip, FLAT, same-terms order warns on the $500 estimate |
+| 3 | A stale draft raised a new RISK LIMIT when its chip expired; the cockpit showed it while WAITING | Medium | RISK/TRADE LIMIT need a ticket reading under 15 s old; the cockpit never shows a warning in WAITING. Test: re-sent stale draft at 60 s, no warning; browser: stale draft hides the warning, fresh working order shows it |
+
+Node 194/194; the new tests fail on `97d3531`. TypeScript, build OK.
+
 ## Not in this release (needs the PC)
 - **D1 root cause** is in the C# reader (header/title symbol choice). Finding it needs the saved OCR snapshots on the PC (`%LOCALAPPDATA%\JarvisObserver`), and the fix is an Observer build and install (separate approval).
 - **D5 cloud vision unavailable:** check the AI provider keys in `.env.local` on the PC.
@@ -39,7 +48,7 @@ The 5 new tests fail on `177ee94` and pass on `97d3531`. Node 190/190, TypeScrip
 - Real browser against the production build with the recorded reading posted to the local ingest (test secret, temporary checkpoint folder): readout shows `RISK · CHART -$524.00` and `SYMBOL CHECK · chart risk fits MGC, not GC · estimate $5,000` on desktop and phone (one line on phone, no overlap).
 
 ## Steps (after approval)
-On the PC: `git fetch origin`, `git merge --ff-only origin/repair/observer-live-defects` (head `97d3531`), `git push origin claude/vibrant-turing-xl9x8l`, `git tag release/web-2026.12.03-1`, `git push origin release/web-2026.12.03-1`, then start the launcher. Verify: while preparing an order, the readout's risk shows `RISK · CHART` with the chart's number, and no RISK LIMIT appears while the ticket is still being edited.
+On the PC: `git fetch origin`, `git merge --ff-only origin/repair/observer-live-defects` (head `4a21106`), `git push origin claude/vibrant-turing-xl9x8l`, `git tag release/web-2026.12.03-1`, `git push origin release/web-2026.12.03-1`, then start the launcher. Verify: while preparing an order, the readout's risk shows `RISK · CHART` with the chart's number, and no RISK LIMIT appears while the ticket is still being edited.
 
 ## Rollback
 `git checkout release/web-2026.12.02-2`, then the launcher with `--rebuild`.
