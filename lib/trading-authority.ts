@@ -11,9 +11,9 @@
  */
 
 export type TradingAuthority = {
-  /** Lineage of the durable checkpoint. Changes only if the checkpoint is lost. */
+  /** Server process that committed the state; a new epoch starts on every restart. */
   epoch: string;
-  /** Strictly increasing within an epoch; persisted with the checkpoint. */
+  /** Strictly increasing, persisted with the checkpoint and continued across restarts. */
   revision: number;
   /** Server clock time the revision was committed. */
   committedAt: string;
@@ -61,8 +61,12 @@ export function mostAuthoritative<T extends { authority?: TradingAuthority }>(..
     if (!candidate) continue;
     if (!best) { best = candidate; continue; }
     const a = best.authority, b = candidate.authority;
+    // Revisions are durable and keep counting across server restarts (each restart gets
+    // a new epoch), so the higher revision is the more advanced copy; ties go to the
+    // later commit time.
     if (!a && b) best = candidate;
-    else if (a && b && a.epoch === b.epoch && b.revision > a.revision) best = candidate;
+    else if (a && b && (b.revision > a.revision
+      || (b.revision === a.revision && Date.parse(b.committedAt) > Date.parse(a.committedAt)))) best = candidate;
   }
   return best;
 }

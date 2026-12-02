@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -56,4 +57,19 @@ test('without calendar access the week shows observed closes only', () => {
   const week = weekByDay([{ status: 'CLOSED', closedAt: '2026-12-02T14:00:00Z', realizedPnl: 40 }], null, now);
   assert.equal(week.total, 40);
   assert.equal(week.days[2].source, 'OBSERVED');
+});
+
+test('a week with no calendar entries and no observed closes shows an unknown total, not $0.00', () => {
+  const week = weekByDay([], {}, now);
+  assert.equal(week.total, null);
+  assert.ok(week.days.every((d) => d.pnl === null));
+});
+
+test('review fixes are in place: rejected frames, hidden unlock, verified calendar access', () => {
+  const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const route = read('../app/api/trading/observe-frame/route.ts');
+  assert.doesNotMatch(route, /accepted: true/, 'observe-frame never claims a rejected reading was accepted');
+  assert.match(read('../app/finance-lock.tsx'), /document\.hidden \|\| hiddenDuringCheck\.current/);
+  assert.match(read('../app/trading-account-manager.tsx'), /calendarLocked = !\(user && cloudReady && workspaceId\)/);
+  assert.doesNotMatch(read('../app/api/trading/state/route.ts'), /\.\.\.state,/, 'internal fingerprint not exposed');
 });

@@ -26,16 +26,23 @@ export async function readTradingCheckpoint(): Promise<TradingRuntimeState | nul
   }
 }
 
-export async function writeTradingCheckpoint(state: TradingRuntimeState): Promise<void> {
+/**
+ * Saves the checkpoint atomically. Returns "SAVED", "NOT_CONFIGURED" (no durable path on
+ * this host) or "FAILED", so the caller can report a durability failure instead of
+ * silently publishing a revision that would be lost on restart.
+ */
+export async function writeTradingCheckpoint(state: TradingRuntimeState): Promise<"SAVED" | "NOT_CONFIGURED" | "FAILED"> {
   const path = checkpointPath();
-  if (!path) return;
+  if (!path) return "NOT_CONFIGURED";
   const temporary = path + "." + randomUUID() + ".tmp";
   try {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(temporary, JSON.stringify(state), { flush: true, flag: "wx" });
     await rename(temporary, path);
+    return "SAVED";
   } catch {
     await unlink(temporary).catch(() => undefined);
     console.warn("Trading lifecycle checkpoint could not be saved.");
+    return "FAILED";
   }
 }

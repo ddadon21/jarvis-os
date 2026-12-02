@@ -130,7 +130,7 @@ export async function POST(request: Request) {
       if (observation.trades) observation.trades = observation.trades.map((trade) => ({ ...trade, closedAt: closure.at }));
       previous = await ingestTradingObservation(observation, { durableTrades: false });
       if (!localRead?.frame.positionId || localRead.frame.positionId === closure.id)
-        return Response.json({ ok: true, accepted: true, source: "desktop-closure", frame: flat, state: previous });
+        return Response.json({ ok: true, accepted: !previous.rejectedObservation, rejected: previous.rejectedObservation ?? null, source: "desktop-closure", frame: flat, state: previous });
     }
   }
 
@@ -141,14 +141,15 @@ export async function POST(request: Request) {
   ) {
     const flatFrame = ocrExecution.frame;
     const state = await ingestTradingObservation(mapFrameToObservation(flatFrame, capturedAt, previous.openTrades), ingestOptions);
-    console.info("Observer local OCR execution cleared", {
+    console.info(state.rejectedObservation ? `Observer local OCR clear rejected (${state.rejectedObservation})` : "Observer local OCR execution cleared", {
       status: "FLAT",
       priorStatus: previous.observer?.status,
       observerVersion,
     });
     return Response.json({
       ok: true,
-      accepted: true,
+      accepted: !state.rejectedObservation,
+      rejected: state.rejectedObservation ?? null,
       source: "local-ocr",
       frame: flatFrame,
       state: {
@@ -174,6 +175,7 @@ export async function POST(request: Request) {
     const observation = mapFrameToObservation(frame, capturedAt, previous.openTrades, deviceAuthorized?.deviceId);
     const state = await ingestTradingObservation(observation, ingestOptions);
     console.info(
+      state.rejectedObservation ? `Observer execution read rejected (${state.rejectedObservation})` :
       ocrExecution?.frame.positionStatus === "PENDING" || ocrExecution?.frame.positionStatus === "OPEN"
         ? "Observer local OCR execution accepted"
         : "Observer semantic execution accepted",
@@ -191,7 +193,8 @@ export async function POST(request: Request) {
     });
     return Response.json({
       ok: true,
-      accepted: true,
+      accepted: !state.rejectedObservation,
+      rejected: state.rejectedObservation ?? null,
       source: "screen-fused",
       frame,
       state: {
@@ -234,7 +237,8 @@ export async function POST(request: Request) {
     const state = await ingestTradingObservation(observation, ingestOptions);
     return Response.json({
       ok: true,
-      accepted: true,
+      accepted: !state.rejectedObservation,
+      rejected: state.rejectedObservation ?? null,
       source: activeLocal ? "screen-fused" : "cloud-vision",
       visionPending: true,
       frame,

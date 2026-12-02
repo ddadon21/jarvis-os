@@ -48,6 +48,7 @@ export function weekByDay(trades: WeekTrade[], calendarPnl: Record<string, numbe
     day.pnl = (day.pnl ?? 0) + trade.realizedPnl;
     day.source = "OBSERVED";
   }
-  const total = days.reduce((sum, day) => sum + (day.pnl ?? 0), 0);
+  // No evidence for any day → the week total is unknown ("—"), never a made-up $0.00.
+  const total = days.some((day) => day.pnl != null) ? days.reduce((sum, day) => sum + (day.pnl ?? 0), 0) : null;
   return { days, total };
 }

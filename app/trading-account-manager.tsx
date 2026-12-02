@@ -1619,7 +1619,8 @@ export default function TradingAccountManager({
           </div>
   );
   // The trading calendar is private: it shows only while signed in to JARVIS Cloud.
-  const calendarLocked = !user;
+  // Shown only after JARVIS Cloud sign-in AND verified workspace access, never from the browser cache alone.
+  const calendarLocked = !(user && cloudReady && workspaceId);
   const dailyPnl: Record<string, number> | null = calendarLocked ? null : Object.fromEntries(
     Object.entries(journal)
       .filter(([key, entry]) => key.startsWith(phaseKey(account) + ":") && !key.endsWith(":image") && typeof entry?.pnl === "number" && Number.isFinite(entry.pnl))
@@ -1631,7 +1632,7 @@ export default function TradingAccountManager({
             <span><CalendarDays size={13} /> TRADING CALENDAR</span>
             <b>LOCKED</b>
           </div>
-          <p className="account-input-note">Sign in to JARVIS Cloud to see your trading calendar. Use JARVIS CLOUD in the Account scene. Your days and notes stay hidden until then.</p>
+          <p className="account-input-note">Sign in to JARVIS Cloud (with access to your workspace) to see your trading calendar. Use JARVIS CLOUD in the Account scene. Your days and notes stay hidden until then.</p>
         </article>
   ) : (
         <article className="trading-card trading-calendar-card">

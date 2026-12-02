@@ -37,6 +37,7 @@ test('the most advanced stored copy wins between memory, cache and disk', () => 
   const s = (epoch, revision) => ({ authority: { epoch, revision, committedAt: at(revision) } });
   assert.equal(authority.mostAuthoritative(s('e', 2), s('e', 7), s('e', 4)).authority.revision, 7);
   assert.equal(authority.mostAuthoritative({}, s('e', 1)).authority.revision, 1, 'stamped beats legacy');
+  assert.equal(authority.mostAuthoritative(s('old-boot', 9), s('new-boot', 4)).authority.revision, 9, 'higher revision wins across restarts');
   assert.equal(authority.mostAuthoritative(null, undefined), null);
 });
 
@@ -98,8 +99,7 @@ test('a device with a skewed clock measures ages on the server clock', () => {
 
 /* ---------------- server runtime: one authority, durable revisions ---------------- */
 
-function buildRuntime(checkpoints = { readTradingCheckpoint: async () => null, writeTradingCheckpoint: async () => {} }) {
-  const cache = new Map();
+function buildRuntime(checkpoints = { readTradingCheckpoint: async () => null, writeTradingCheckpoint: async () => 'NOT_CONFIGURED' }, cache = new Map()) {
   const rules = { pointValues: {}, maxTradesPerDay: 2, riskTargetDollars: 500 };
   const mocks = {
     './runtime-cache': { getCache: () => cache },
@@ -191,11 +191,13 @@ test('trade identity and the revision survive disconnect, order modification and
   const restarted = await runtime.getTradingState();
   assert.equal(restarted.observer.positionId, identity.positionId);
   assert.equal(restarted.observer.stopPrice, 27070);
-  assert.equal(restarted.authority.epoch, disconnected.authority.epoch, 'same lineage after restart');
+  assert.equal(restarted.authority.epoch, disconnected.authority.epoch, 'recovered state keeps its stamp until the next commit');
   assert.equal(restarted.authority.revision, disconnected.authority.revision, 'no revision lost');
 
   const resumed = await submit(4, { ...identity, stopPrice: 27070, currentPrice: 27080 });
   assert.equal(resumed.authority.revision, restarted.authority.revision + 1, 'revisions keep increasing after restart');
+  assert.notEqual(resumed.authority.epoch, restarted.authority.epoch, 'each server process commits under its own epoch');
+  assert.equal(authority.acceptsAuthority(disconnected.authority, resumed.authority), true, 'clients accept the first commit after restart');
   assert.equal(resumed.observer.positionId, identity.positionId);
 
   // A late reading from before the restart cannot move the state backwards.
@@ -272,4 +274,35 @@ test('same-revision reads refresh read-time fields and failures are visible to e
   const source = readFileSync(new URL('../app/use-trading-state.ts', import.meta.url), 'utf8');
   assert.match(source, /else if \(sameRevision\) snapshot = \{ data: next,/);
   assert.match(source, /return snapshot\.error \? null : snapshot\.data;/);
+});
+
+/* ---------------- independent review fixes (Codex, 2026-12-02) ---------------- */
+
+test('a failed checkpoint write is recorded in authority health, never silent', async () => {
+  const runtime = buildRuntime({ readTradingCheckpoint: async () => null, writeTradingCheckpoint: async () => 'FAILED' });
+  const state = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: live(700), observer: identity });
+  assert.ok(state.authority.revision >= 1, 'operations continue');
+  const health = runtime.tradingAuthorityHealth();
+  assert.ok(health.checkpointFailures >= 1);
+  assert.ok(health.lastCheckpointFailureAt);
+});
+
+test('startup: a reader and an ingest both wait for the checkpoint, so an older cached copy is never built on', async () => {
+  const diskState = { version: 1, account: { lastObservedAt: live(10), connection: 'OBSERVING' }, openTrades: [], recentTrades: [],
+    activeGoal: { title: 'PASS CURRENT ACCOUNT', status: 'ACTIVE', progress: null, nextRightStep: '' },
+    guardrails: { rules: { maxTradesPerDay: 2, riskTargetDollars: 500 }, todayTradeCount: 0, remainingTrades: 2, plannedRisk: null, activeAlert: null, eventsToday: [] },
+    journalCount: 0, today: { trades: 0, wins: 0, losses: 0, realizedPnl: 0 }, note: '',
+    observer: { ...identity, observedAt: live(10), positionObservedAt: live(10), confidence: 1, evidence: [] },
+    authority: { epoch: 'previous-boot', revision: 40, committedAt: live(10) } };
+  const olderCache = new Map([['jarvis:runtime:trading:v1', { ...diskState, observer: { status: 'FLAT' }, authority: { epoch: 'previous-boot', revision: 12, committedAt: live(5) } }]]);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const runtime = buildRuntime({ readTradingCheckpoint: async () => { await gate; return diskState; }, writeTradingCheckpoint: async () => 'SAVED' }, olderCache);
+  const reader = runtime.getTradingState();
+  const ingest = runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: live(11), observer: { ...identity, currentPrice: 27080 } }, { durableTrades: false });
+  release();
+  const [read, committed] = await Promise.all([reader, ingest]);
+  assert.equal(read.authority.revision, 40, 'reader sees the checkpoint, not the older cache');
+  assert.equal(committed.authority.revision, 41, 'the ingest builds on the checkpoint revision');
+  assert.equal(committed.observer.positionId, identity.positionId, 'the confirmed position is not lost');
 });
