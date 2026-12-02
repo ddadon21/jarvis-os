@@ -1,7 +1,7 @@
 # Release record: web release 3 (candidate): Observer live defects D1–D4 (server side)
 
-**Status:** CANDIDATE, needs independent review (Codex) and founder approval.
-**Base:** production release 2 (`1e3d61a`). **Branch:** `repair/observer-live-defects`. **Commits:** `177ee94` (first fix), `97d3531` (review fixes), `4a21106` (re-review fixes), `1060b4a` (single-reading rule; release candidate).
+**Status:** CANDIDATE at `cb759c7`, needs founder approval. **Independent review: WAIVED by the founder (chat, 2026-12-02)** after three Codex rounds, with the design simplified so the reviewed failure class cannot occur.
+**Base:** production release 2 (`1e3d61a`). **Branch:** `repair/observer-live-defects`. **Commits:** `177ee94` (first fix), `97d3531` (review fixes), `4a21106` (re-review fixes), `1060b4a` (single-reading rule), `cb759c7` (calculation-only risk; release candidate).
 **Proposed tag:** `release/web-2026.12.03-1`. **Creator:** engineering session (Claude). **Reviewer:** pending. **Approver:** founder.
 
 ## Evidence
@@ -48,6 +48,12 @@ Rather than patch carry-and-expire again, the chip rule is now: **the chart chip
 
 Trade-off (deliberate): a frame where OCR misses the chip uses the estimate for that frame, so JARVIS may warn when unsure but never hides a real warning. Node 196/196; the 5 new tests fail on `4a21106`; TypeScript, build, screen check (5 modes, desktop+iPhone), browser: stale draft hides the warning, fresh working order shows it.
 
+## Founder decision: risk is always calculated (`cb759c7`)
+Planned risk = |entry - stop| x dollars per point (validated instrument table) x contracts, always. The chart's risk chip **never changes the risk or suppresses a warning**: every Codex finding (a chip hiding or faking a warning) is impossible by design. The chip is only a **symbol check**: when a chip read in the same reading is far off the calculation and fits the micro/mini sibling, the screen shows `SYMBOL CHECK · chart shows $524 risk, which fits MGC, not GC`, and the warning text says so.
+Kept: warnings only for a working order or a draft held 10 s over 2+ real readings; one 45 s freshness window for warning and display; stale drafts show WAITING; chip cleared when no ticket is on screen.
+**Known trade-off until the GC/MGC reader fix:** a misread symbol shows the wrong (higher) risk and a warning, with SYMBOL CHECK beside it. Safe direction: never a hidden real risk.
+Evidence: Node 192/192 (tests rewritten for the calculation rule, all live scenarios kept), TypeScript, build, screen check, browser: recorded GC draft shows `RISK EST. -$5,000` and the SYMBOL CHECK line on desktop and iPhone.
+
 ## Not in this release (needs the PC)
 - **D1 root cause** is in the C# reader (header/title symbol choice). Finding it needs the saved OCR snapshots on the PC (`%LOCALAPPDATA%\JarvisObserver`), and the fix is an Observer build and install (separate approval).
 - **D5 cloud vision unavailable:** check the AI provider keys in `.env.local` on the PC.
@@ -59,7 +65,7 @@ Trade-off (deliberate): a frame where OCR misses the chip uses the estimate for 
 - Real browser against the production build with the recorded reading posted to the local ingest (test secret, temporary checkpoint folder): readout shows `RISK · CHART -$524.00` and `SYMBOL CHECK · chart risk fits MGC, not GC · estimate $5,000` on desktop and phone (one line on phone, no overlap).
 
 ## Steps (after approval)
-On the PC: `git fetch origin`, `git merge --ff-only origin/repair/observer-live-defects` (head `1060b4a`), `git push origin claude/vibrant-turing-xl9x8l`, `git tag release/web-2026.12.03-1`, `git push origin release/web-2026.12.03-1`, then start the launcher. Verify: while preparing an order, the readout's risk shows `RISK · CHART` with the chart's number, and no RISK LIMIT appears while the ticket is still being edited.
+On the PC: `git fetch origin`, `git merge --ff-only origin/repair/observer-live-defects` (head `cb759c7`), `git push origin claude/vibrant-turing-xl9x8l`, `git tag release/web-2026.12.03-1`, `git push origin release/web-2026.12.03-1`, then start the launcher. Verify: while preparing an order, the readout's risk shows `RISK · CHART` with the chart's number, and no RISK LIMIT appears while the ticket is still being edited.
 
 ## Rollback
 `git checkout release/web-2026.12.02-2`, then the launcher with `--rebuild`.
