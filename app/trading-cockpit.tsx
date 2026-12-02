@@ -373,8 +373,8 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
   const plainDollars = (value: number) => "$" + Math.round(Math.abs(value)).toLocaleString("en-US");
   const mismatchText = mismatch
     ? mismatch.likelySymbol
-      ? `SYMBOL CHECK · chart risk fits ${mismatch.likelySymbol}, not ${observer?.symbol ?? "the read symbol"} · estimate ${plainDollars(mismatch.estimatedRisk)}`
-      : `RISK CHECK · using the chart · estimate ${plainDollars(mismatch.estimatedRisk)} disagrees`
+      ? `SYMBOL CHECK · chart shows ${plainDollars(mismatch.chartRisk)} risk, which fits ${mismatch.likelySymbol}, not ${observer?.symbol ?? "the read symbol"}`
+      : `RISK CHECK · chart shows ${plainDollars(mismatch.chartRisk)} risk; the calculation says ${plainDollars(mismatch.estimatedRisk)}`
     : null;
   // A warning is about the ticket on screen now: never shown while the phase is WAITING.
   const activeAlert = liveStateFresh && observationFresh && executionActive ? guardrails?.activeAlert ?? null : null;

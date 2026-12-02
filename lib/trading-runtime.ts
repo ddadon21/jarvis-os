@@ -898,18 +898,20 @@ function buildGuardrails(
   // One definition of a working order, shared with the PENDING_ORDER phase.
   const working = observer.status === "PENDING" || observer.intentState === "ORDER_WORKING";
   const preparing = observer.intentState === "PREPARING" || working;
-  // Before a fill, TradingView's risk chip is the platform's own number for the real
-  // instrument; it wins over our estimate, and a disagreement is flagged (D1, D2). An open
-  // position keeps its initial risk (the chip then reflects the current stop, not the plan).
-  const evidence = observer.status === "OPEN"
-    ? { risk: financials.initialRisk, source: financials.initialRisk == null ? null : "ESTIMATED" as const, mismatch: null }
-    : reconcileRisk({
-      symbol: observer.symbol, quantity: observer.quantity, entryPrice: observer.entryPrice, stopPrice: observer.stopPrice,
-      chartRisk: chipUsable(observer, observedAt) ? observer.riskUsd : null, estimatedRisk: financials.initialRisk, pointValueOf: (symbol) => pointValue(symbol, rules.pointValues),
-    });
-  const plannedRisk = evidence.risk;
+  // Risk is ALWAYS calculated: |entry - stop| x dollars per point x contracts (founder
+  // decision, release 3). The chart's risk chip never changes the risk or a warning. It is
+  // only a check: when a chip read in this same reading is far off the calculation, the
+  // screen shows SYMBOL CHECK (e.g. GC read, chip fits MGC). An open position uses its
+  // initial risk.
+  const chipCheck = observer.status === "OPEN" ? null : reconcileRisk({
+    symbol: observer.symbol, quantity: observer.quantity, entryPrice: observer.entryPrice, stopPrice: observer.stopPrice,
+    chartRisk: chipUsable(observer, observedAt) ? observer.riskUsd : null, estimatedRisk: financials.initialRisk,
+    pointValueOf: (symbol) => pointValue(symbol, rules.pointValues),
+  });
+  const plannedRisk = financials.initialRisk;
+  const plannedRiskSource = plannedRisk == null ? null : "ESTIMATED" as const;
+  const evidence = { mismatch: chipCheck?.mismatch ?? null };
   const plannedReward = financials.combinedTargetReward;
-  const plannedRiskSource = evidence.source;
   // The timer runs on the observer's own reading time, so a re-sent old reading adds nothing.
   const draft = preparing && !working ? trackDraft(previous?.draft, draftKey(observer), observer.observedAt) : null;
   let activeAlert: TradingRuleAlert | null = null;
@@ -935,7 +937,7 @@ function buildGuardrails(
       rule: "RISK_LIMIT",
       severity: "WARNING",
       title: "RISK LIMIT",
-      message: `Planned risk is about ${Math.round(plannedRisk)} (${plannedRiskSource === "CHART" ? "from the chart" : "estimated"}). Your current risk target is ${riskTargetDollars}.`,
+      message: `Planned risk is about ${Math.round(plannedRisk)} (entry to stop x contracts x ${observer.symbol ?? "the symbol"} point value${evidence.mismatch?.likelySymbol ? `; the chart suggests ${evidence.mismatch.likelySymbol}, check the symbol` : ""}). Your current risk target is ${riskTargetDollars}.`,
       observedAt,
       symbol: observer.symbol,
       side: observer.side,
