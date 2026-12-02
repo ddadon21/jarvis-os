@@ -12,11 +12,7 @@ import {
   setWorkforceState,
   WorkforceState,
 } from "../../../../lib/jarvis-runtime";
-import {
-  getTradingState,
-  restoreTradingState,
-  TradingRuntimeState,
-} from "../../../../lib/trading-runtime";
+import type { TradingRuntimeState } from "../../../../lib/trading-runtime";
 
 export const runtime = "nodejs";
 
@@ -99,19 +95,8 @@ export async function POST(request: Request) {
     }
   }
 
-  if (body.trading?.version === 1 && body.trading.account) {
-    const current = await getTradingState();
-    const candidateTime = timestamp(body.trading.account.lastObservedAt);
-    const currentTime = timestamp(current.account.lastObservedAt);
-    const shouldRestore =
-      candidateTime > currentTime ||
-      (!current.account.lastObservedAt && Boolean(body.trading.account.lastObservedAt)) ||
-      (current.account.connection === "DISCONNECTED" && body.trading.account.connection !== "DISCONNECTED");
-    if (shouldRestore) {
-      await restoreTradingState(body.trading);
-      restored.trading = true;
-    }
-  }
+  // Stage 04: the local JARVIS server is the sole authority for trading state.
+  // Browser and cloud snapshots are mirrors and are never restored over it.
 
   if (body.pulse?.id && body.pulse.ranAt) {
     const current = await getLatestPulse();

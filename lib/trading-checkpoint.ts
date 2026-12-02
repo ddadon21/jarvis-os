@@ -16,7 +16,9 @@ export async function readTradingCheckpoint(): Promise<TradingRuntimeState | nul
   if (!path) return null;
   try {
     const state = JSON.parse(await readFile(path, "utf8")) as TradingRuntimeState;
-    return state.version === 1 && state.account && state.observer && Array.isArray(state.openTrades)
+    // Stage 04: every commit is checkpointed (including states without an observer yet),
+    // so the authority revision survives restarts.
+    return state.version === 1 && state.account && Array.isArray(state.openTrades)
       && Array.isArray(state.recentTrades) ? state : null;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn("Trading lifecycle checkpoint unavailable.");

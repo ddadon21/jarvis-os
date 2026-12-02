@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { readAuthoritativeTradingState } from "./use-trading-state";
 import { getSupabaseBrowserClient } from "../lib/supabase-browser";
 
 const CLOUD_KEYS = [
@@ -347,7 +348,6 @@ export default function JarvisCloudBridge() {
             body: JSON.stringify({
               finance: runtimeByKey.get(RUNTIME_KEYS.finance) ?? null,
               workforce: runtimeByKey.get(RUNTIME_KEYS.workforce) ?? null,
-              trading: runtimeByKey.get(RUNTIME_KEYS.trading) ?? null,
               pulse: runtimeByKey.get(RUNTIME_KEYS.pulse) ?? null,
               events: (eventRows ?? []).map((row) => ({
                 id: row.id,
@@ -916,13 +916,13 @@ export default function JarvisCloudBridge() {
       if (!readyRef.current || !workspaceId) return;
 
       try {
-        const response = await fetch("/api/trading/state", { cache: "no-store" });
-        if (!response.ok) return;
-        const body = (await response.json()) as { state?: TradingState };
-        const state = body.state;
+        // Stage 04: mirror only the authoritative feed, which never moves backwards, and
+        // only when its revision changed. The mirror is never restored over the server.
+        const body = (await readAuthoritativeTradingState()) as { state?: TradingState; authority?: { epoch: string; revision: number } | null } | null;
+        const state = body?.state;
         if (!state) return;
 
-        const tradingFingerprint = JSON.stringify(state);
+        const tradingFingerprint = body?.authority ? `${body.authority.epoch}:${body.authority.revision}` : JSON.stringify(state);
         if (runtimeFingerprintsRef.current[RUNTIME_KEYS.trading] !== tradingFingerprint) {
           runtimeFingerprintsRef.current[RUNTIME_KEYS.trading] = tradingFingerprint;
           await supabase

@@ -6,6 +6,7 @@ on:
       - claude/jarvis-ai-backend-Iw0x3
       - codex/observer-current-state
       - claude/vibrant-turing-xl9x8l
+      - development/hjv-observer-stage04
     paths:
       - 'desktop/JarvisObserver/**'
       - 'desktop/JarvisObserver.CoreTests/**'

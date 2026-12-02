@@ -1,6 +1,8 @@
 "use client";
 
 import { Activity, CalendarDays, Crosshair, Eye, Gauge, NotebookPen, Pause, Pencil, Play, Radio, ShieldCheck, TriangleAlert, TrendingUp, Wifi, WifiOff } from "lucide-react";
+import { serverNow, useTradingState } from "./use-trading-state";
+import type { TradingFreshness } from "../lib/trading-authority";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import fl from "./floating.module.css";
@@ -127,7 +129,7 @@ type TradingState = {
   note: string;
 };
 
-type ApiResponse = { state: TradingState; observing: boolean; observerDiagnostics?: ObserverDiagnostics | null };
+type ApiResponse = { state: TradingState; observing: boolean; observerDiagnostics?: ObserverDiagnostics | null; freshness?: TradingFreshness };
 
 type PayoutRange = "30D" | "6M" | "ALL";
 
@@ -180,7 +182,7 @@ function number(value: number | null | undefined) {
 
 function age(iso: string | null | undefined) {
   if (!iso) return "NO LIVE OBSERVATION";
-  const ms = Date.now() - Date.parse(iso);
+  const ms = serverNow() - Date.parse(iso);
   if (!Number.isFinite(ms)) return "UNKNOWN";
   if (ms < 5_000) return "JUST NOW";
   if (ms < 60_000) return `${Math.floor(ms / 1000)}S AGO`;
@@ -190,7 +192,7 @@ function age(iso: string | null | undefined) {
 }
 
 function observedAge(at: string | null | undefined) {
-  const elapsed = Date.now() - Date.parse(at ?? "");
+  const elapsed = serverNow() - Date.parse(at ?? "");
   if (!Number.isFinite(elapsed) || elapsed < 0) return "TIME UNKNOWN";
   return elapsed >= MARKET_OBSERVATION_FRESH_MS ? `STALE ${age(at).replace(/ AGO$/, "")}` : null;
 }
@@ -249,8 +251,9 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
     find();
     return () => window.removeEventListener("jarvis:settings-changed", find);
   }, []);
-  const [data, setData] = useState<ApiResponse | null>(null);
-  const [error, setError] = useState(false);
+  // Stage 04: one shared authoritative feed; a response is shown only if its revision is newer.
+  const { data: sharedData, error } = useTradingState<TradingState>();
+  const data = sharedData?.state ? (sharedData as unknown as ApiResponse) : null;
   const [controllerToken, setControllerToken] = useState("");
   const [link, setLink] = useState<ObserverLink | null>(null);
   const [pairCode, setPairCode] = useState("");
@@ -331,35 +334,6 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
     };
   }, [payoutRange]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function refresh() {
-      try {
-        const response = await fetch("/api/trading/state", { cache: "no-store" });
-        if (!response.ok) throw new Error("state unavailable");
-        const next = (await response.json()) as ApiResponse;
-        if (!cancelled) {
-          setData((current) => {
-            const priorAt = Date.parse(current?.state?.account.lastObservedAt ?? "");
-            const nextAt = Date.parse(next.state?.account.lastObservedAt ?? "");
-            return Number.isFinite(priorAt) && (!Number.isFinite(nextAt) || nextAt < priorAt) ? current : next;
-          });
-          setError(false);
-        }
-      } catch {
-        if (!cancelled) setError(true);
-      }
-    }
-
-    void refresh();
-    const timer = everyVisible(refresh, 2_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, []);
-
   const state = data?.state;
   const observer = state?.observer;
   const observing = data?.observing === true;
@@ -370,9 +344,9 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
 
   const controlWatching = link?.command === "WATCH";
   const paired = Boolean(link && !linkAuthFailed);
-  const frameAgeMs = link?.lastFrameAt ? Date.now() - Date.parse(link.lastFrameAt) : Number.POSITIVE_INFINITY;
+  const frameAgeMs = link?.lastFrameAt ? serverNow() - Date.parse(link.lastFrameAt) : Number.POSITIVE_INFINITY;
   const frameFresh = Number.isFinite(frameAgeMs) && frameAgeMs < 45_000;
-  const observationAgeMs = Date.now() - Date.parse(observer?.observedAt ?? "");
+  const observationAgeMs = serverNow() - Date.parse(observer?.observedAt ?? "");
   const observationFresh = Number.isFinite(observationAgeMs) && observationAgeMs >= 0 && observationAgeMs < 45_000;
   const liveStateFresh = paired && Boolean(link?.online) && controlWatching && observing && frameFresh;
   // Exactly one of the five Observer phases. Link problems are reported
@@ -395,8 +369,8 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
   const showExecutionDetails = executionActive && (status === "OPEN" || (liveStateFresh && observationFresh));
   const guardrails = state?.guardrails;
   const financials = guardrails?.financials;
-  const marketAge = Date.now() - Date.parse(observer?.currentPriceAt ?? "");
-  const reportedAge = Date.now() - Date.parse(observer?.openPnlAt ?? "");
+  const marketAge = serverNow() - Date.parse(observer?.currentPriceAt ?? "");
+  const reportedAge = serverNow() - Date.parse(observer?.openPnlAt ?? "");
   const reportedFresher = reportedAge >= 0 && reportedAge < MARKET_OBSERVATION_FRESH_MS && marketAge > reportedAge;
   const pnlIsEstimate = financials?.unrealizedGross != null && !reportedFresher;
   const displayedPnl = pnlIsEstimate ? financials?.unrealizedGross : observer?.openPnl ?? null;

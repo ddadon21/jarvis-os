@@ -10,6 +10,10 @@ import { persistTradingTransition } from "./trading-store";
 import { gateOpenRead, nextFilledAt, type OpenCandidate } from "./trading-phase";
 import { readTradingCheckpoint, writeTradingCheckpoint } from "./trading-checkpoint";
 import type { ScreenProtectiveOrder } from "./trading-frame";
+import {
+  mostAuthoritative, nextAuthority, observationFingerprint, screenObservation,
+  type ObservationRejection, type TradingAuthority,
+} from "./trading-authority";
 
 export type TradingConnectionState = "DISCONNECTED" | "CONNECTING" | "OBSERVING" | "DEGRADED";
 export type TradingStage = "PASS CURRENT ACCOUNT" | "FIRST PAYOUT" | "REPEAT PAYOUTS" | "SCALE FUNDED CAPITAL";
@@ -171,6 +175,10 @@ export type TradingRuntimeState = {
     realizedPnl: number;
   };
   note: string;
+  /** Stage 04: authority stamp of the server commit that produced this state. */
+  authority?: TradingAuthority;
+  /** Fingerprint of the last accepted observation, so an identical repeat changes nothing. */
+  lastObservationFingerprint?: string | null;
 };
 
 export type TradingObservationInput = {
@@ -200,23 +208,64 @@ const fallback = globalThis as typeof globalThis & { __jarvisTradingRuntime?: Ma
 const fallbackStore = fallback.__jarvisTradingRuntime ?? new Map<string, unknown>();
 fallback.__jarvisTradingRuntime = fallbackStore;
 
+const authorityHealth = globalThis as typeof globalThis & {
+  __jarvisTradingAuthorityHealth?: {
+    rejected: Record<ObservationRejection, number>;
+    lastRejection: { reason: ObservationRejection; observedAt: string | null; at: string } | null;
+    checkpointLoaded: boolean;
+  };
+};
+const health = authorityHealth.__jarvisTradingAuthorityHealth ?? {
+  rejected: { STALE: 0, DUPLICATE: 0, FUTURE: 0 },
+  lastRejection: null,
+  checkpointLoaded: false,
+};
+authorityHealth.__jarvisTradingAuthorityHealth = health;
+
+/** Observation screening counters since this server process started (read-only view). */
+export function tradingAuthorityHealth() {
+  return { rejected: { ...health.rejected }, lastRejection: health.lastRejection };
+}
+
 async function readState(): Promise<TradingRuntimeState | null> {
+  let cached: TradingRuntimeState | null = null;
   try {
-    const value = await getCache().get(STATE_KEY);
-    if (value) return value as TradingRuntimeState;
+    cached = (await getCache().get(STATE_KEY)) as TradingRuntimeState | null;
   } catch {
     // Try the in-process copy before disk.
   }
-  return (fallbackStore.get(STATE_KEY) as TradingRuntimeState | undefined) ?? await readTradingCheckpoint();
+  const memory = (fallbackStore.get(STATE_KEY) as TradingRuntimeState | undefined) ?? null;
+  // The durable checkpoint is consulted once per server process (and whenever nothing
+  // is in memory). After that every commit writes it, so memory is never behind it.
+  if (!health.checkpointLoaded || (!cached && !memory)) {
+    health.checkpointLoaded = true;
+    const disk = await readTradingCheckpoint();
+    const best = mostAuthoritative(cached, memory, disk);
+    if (best && best === disk) fallbackStore.set(STATE_KEY, disk);
+    return best;
+  }
+  return mostAuthoritative(cached, memory);
 }
 
-async function writeState(state: TradingRuntimeState) {
+/** Store a state as-is (already stamped). */
+async function storeState(state: TradingRuntimeState) {
   fallbackStore.set(STATE_KEY, state);
   try {
     await getCache().set(STATE_KEY, state, { ttl: TTL, tags: ["jarvis-runtime", "jarvis-trading"] });
   } catch {
     // Runtime Cache can be unavailable in local/preview environments.
   }
+}
+
+/**
+ * Commit a new authoritative state: stamp the next revision, keep it in memory and
+ * write the durable checkpoint, so the revision keeps increasing across restarts.
+ */
+async function writeState(state: TradingRuntimeState, prior?: TradingRuntimeState | null): Promise<TradingRuntimeState> {
+  const committed = { ...state, authority: nextAuthority(prior?.authority ?? state.authority, new Date().toISOString()) };
+  await storeState(committed);
+  await writeTradingCheckpoint(committed);
+  return committed;
 }
 
 export async function getTradingState(): Promise<TradingRuntimeState> {
@@ -229,22 +278,19 @@ export async function getTradingState(): Promise<TradingRuntimeState> {
     stage: "PASS CURRENT ACCOUNT",
     trades: [],
   }, null);
-  await writeState(initial);
-  return initial;
+  return writeState(initial, null);
 }
 
+/**
+ * Stage 04: the server is the sole authority for trading state. Browser or cloud
+ * snapshots are mirrors and can never replace it, so a restore request returns the
+ * current authoritative state unchanged.
+ */
 export async function restoreTradingState(state: TradingRuntimeState): Promise<TradingRuntimeState> {
   if (!state || state.version !== 1 || !state.account || !state.activeGoal || !Array.isArray(state.openTrades) || !Array.isArray(state.recentTrades)) {
     throw new Error("Invalid trading runtime snapshot.");
   }
-  return serializeTrading(async () => {
-    const existing = await readState();
-    // Browser snapshots may mirror a checkpoint. They cannot replace its lifecycle.
-    if (existing?.observer?.positionId || existing?.observer?.closedPositionId) return existing;
-    if (state.observer?.positionId || state.observer?.closedPositionId) return existing ?? await getTradingState();
-    await writeState(state);
-    return state;
-  });
+  return serializeTrading(() => getTradingState());
 }
 
 const tradingWriters = globalThis as typeof globalThis & { __jarvisTradingWrite?: Promise<unknown> };
@@ -267,24 +313,25 @@ async function applyTradingObservation(
 ): Promise<TradingRuntimeState> {
   await getTradingRules().catch(() => null);
   const previous = await getTradingState();
-  // A slower vision response must not replace a more recent screen state.
-  const incomingAt = Date.parse(input.observedAt ?? "");
-  const priorAt = Date.parse(previous.account.lastObservedAt ?? "");
-  if (Number.isFinite(incomingAt) && Number.isFinite(priorAt) && incomingAt < priorAt) return previous;
-  const next = buildState(input, previous);
-  const checkpoint = next.observer;
-  const priorCheckpoint = previous.observer;
-  if (checkpoint && (checkpoint.positionId || checkpoint.closedPositionId) && (
-    checkpoint.positionId !== priorCheckpoint?.positionId ||
-    checkpoint.closedPositionId !== priorCheckpoint?.closedPositionId ||
-    checkpoint.quantity !== priorCheckpoint?.quantity ||
-    checkpoint.stopPrice !== priorCheckpoint?.stopPrice ||
-    checkpoint.targetPrice !== priorCheckpoint?.targetPrice ||
-    checkpoint.positionContract !== priorCheckpoint?.positionContract ||
-    JSON.stringify(checkpoint.protectiveOrders?.map(({ lastSeenAt, ...order }) => order))
-      !== JSON.stringify(priorCheckpoint?.protectiveOrders?.map(({ lastSeenAt, ...order }) => order))
-  )) await writeTradingCheckpoint(next);
-  await writeState(next);
+  // A slower vision response must not replace a more recent screen state, a reading
+  // from a clock far in the future is a conflict, and an identical repeat changes nothing.
+  const fingerprint = observationFingerprint({ input, durableTrades: options.durableTrades !== false });
+  const rejection = screenObservation({
+    incomingAt: Date.parse(input.observedAt ?? ""),
+    priorAt: Date.parse(previous.account.lastObservedAt ?? ""),
+    nowMs: Date.now(),
+    fingerprint,
+    priorFingerprint: previous.lastObservationFingerprint,
+  });
+  if (rejection) {
+    health.rejected[rejection] += 1;
+    health.lastRejection = { reason: rejection, observedAt: input.observedAt ?? null, at: new Date().toISOString() };
+    return previous;
+  }
+  const built = buildState(input, previous);
+  const checkpoint = built.observer;
+  // Every accepted observation is committed with the next revision and checkpointed.
+  const next = await writeState({ ...built, lastObservationFingerprint: fingerprint }, previous);
   try {
     await persistTradingTransition(previous, next, { trades: options.durableTrades !== false });
   } catch (error) {

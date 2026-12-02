@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { readAuthoritativeTradingState } from "./use-trading-state";
 import type { FinanceRuntimeState } from "../lib/jarvis-runtime";
 import { everyVisible } from "./visible-interval";
 
@@ -349,9 +350,9 @@ export default function DomainGoals({ domain, events, variant = "list", hide = [
 
     async function refreshRuntime() {
       try {
-        const response = await fetch("/api/trading/state", { cache: "no-store" });
-        if (!response.ok) return;
-        const body = (await response.json()) as { state?: TradingGoalRuntime };
+        // Stage 04: shared authoritative feed (newer revisions only).
+        const body = (await readAuthoritativeTradingState()) as { state?: TradingGoalRuntime } | null;
+        if (!body) return;
         if (!cancelled && body.state) setTradingRuntime(body.state);
       } catch {}
     }

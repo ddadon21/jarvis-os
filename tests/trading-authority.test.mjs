@@ -1,0 +1,235 @@
+// Stage 04 · Authoritative desktop/mobile synchronization.
+// Synthetic evidence only: no live Observer, broker, database or historical replay.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
+import * as authority from '../lib/trading-authority.ts';
+import * as session from '../lib/trading-session.ts';
+import * as phase from '../lib/trading-phase.ts';
+import * as checkpoint from '../lib/trading-checkpoint.ts';
+
+const T0 = Date.parse('2026-12-02T15:00:00.000Z');
+const at = (secs) => new Date(T0 + secs * 1000).toISOString();
+
+/* ---------------- pure authority rules ---------------- */
+
+test('a client accepts only strictly newer revisions of the same lineage', () => {
+  const a = { epoch: 'e1', revision: 5, committedAt: at(5) };
+  assert.equal(authority.acceptsAuthority(null, a), true);
+  assert.equal(authority.acceptsAuthority(a, { ...a, revision: 6, committedAt: at(6) }), true);
+  assert.equal(authority.acceptsAuthority(a, { ...a }), false, 'duplicate response');
+  assert.equal(authority.acceptsAuthority(a, { ...a, revision: 4, committedAt: at(4) }), false, 'reordered response');
+  assert.equal(authority.acceptsAuthority(a, null), false, 'unstamped response after a stamped one');
+});
+
+test('a reset lineage is accepted, but not an older response from the previous lineage', () => {
+  const current = { epoch: 'e2', revision: 3, committedAt: at(20) };
+  assert.equal(authority.acceptsAuthority(current, { epoch: 'e3', revision: 1, committedAt: at(21) }), true);
+  assert.equal(authority.acceptsAuthority(current, { epoch: 'e1', revision: 99, committedAt: at(10) }), false);
+});
+
+test('the most advanced stored copy wins between memory, cache and disk', () => {
+  const s = (epoch, revision) => ({ authority: { epoch, revision, committedAt: at(revision) } });
+  assert.equal(authority.mostAuthoritative(s('e', 2), s('e', 7), s('e', 4)).authority.revision, 7);
+  assert.equal(authority.mostAuthoritative({}, s('e', 1)).authority.revision, 1, 'stamped beats legacy');
+  assert.equal(authority.mostAuthoritative(null, undefined), null);
+});
+
+test('observation screening rejects stale, duplicate and far-future readings only', () => {
+  const base = { priorAt: T0 + 10_000, nowMs: T0 + 10_000, fingerprint: 'b', priorFingerprint: 'a' };
+  assert.equal(authority.screenObservation({ ...base, incomingAt: T0 + 9_000 }), 'STALE');
+  assert.equal(authority.screenObservation({ ...base, incomingAt: T0 + 10_000 + authority.FUTURE_TOLERANCE_MS + 1 }), 'FUTURE');
+  assert.equal(authority.screenObservation({ ...base, incomingAt: T0 + 10_000, fingerprint: 'a' }), 'DUPLICATE');
+  assert.equal(authority.screenObservation({ ...base, incomingAt: T0 + 10_000 }), null, 'same frame, different content (closure + read)');
+  assert.equal(authority.screenObservation({ ...base, incomingAt: T0 + 11_000 }), null);
+});
+
+test('fingerprints ignore key order', () => {
+  assert.equal(authority.observationFingerprint({ a: 1, b: { c: 2, d: [1, 2] } }), authority.observationFingerprint({ b: { d: [1, 2], c: 2 }, a: 1 }));
+  assert.notEqual(authority.observationFingerprint({ a: 1 }), authority.observationFingerprint({ a: 2 }));
+});
+
+test('freshness is tracked per value: position, price, P&L, orders and connection', () => {
+  const now = T0 + 60_000;
+  const f = authority.tradingFreshness({
+    account: { connection: 'OBSERVING', lastObservedAt: at(55) },
+    observer: {
+      status: 'OPEN', observedAt: at(55), positionObservedAt: at(55), currentPriceAt: at(30), openPnlAt: null,
+      protectiveOrders: [{ lastSeenAt: at(10) }, { lastSeenAt: at(50) }],
+    },
+  }, now);
+  assert.equal(f.connection.state, 'LIVE');
+  assert.equal(f.connection.link, 'OBSERVING');
+  assert.equal(f.position.state, 'LIVE');
+  assert.equal(f.price.state, 'STALE', 'price 30s old');
+  assert.equal(f.price.ageMs, 30_000);
+  assert.equal(f.pnl.state, 'NONE', 'never read');
+  assert.equal(f.orders.at, at(50), 'newest protective order sighting');
+  assert.equal(authority.ageLabel(f.price), '30s ago');
+  assert.equal(authority.ageLabel(f.pnl), '—');
+});
+
+/* ---------------- client acceptance and clock parity ---------------- */
+
+test('every screen applies a response only when its revision is newer', () => {
+  const r = (revision, epoch = 'e1') => ({ state: { account: {} }, authority: { epoch, revision, committedAt: at(revision) } });
+  assert.equal(authority.shouldApplyTradingResponse(null, r(1)), true);
+  assert.equal(authority.shouldApplyTradingResponse(r(5), r(6)), true);
+  assert.equal(authority.shouldApplyTradingResponse(r(5), r(5)), false);
+  assert.equal(authority.shouldApplyTradingResponse(r(5), r(3)), false, 'phone receives a slow older response');
+  assert.equal(authority.shouldApplyTradingResponse(r(5), { state: undefined }), false);
+  const legacy = (secs) => ({ state: { account: { lastObservedAt: at(secs) } } });
+  assert.equal(authority.shouldApplyTradingResponse(legacy(5), legacy(4)), false, 'legacy server: observation time ordering kept');
+  assert.equal(authority.shouldApplyTradingResponse(legacy(5), legacy(6)), true);
+});
+
+test('a device with a skewed clock measures ages on the server clock', () => {
+  // Phone clock 90s behind the server: request sent at local 1000, answered at local 1200.
+  const offset = authority.clockOffset(new Date(1100 + 90_000).toISOString(), 1000, 1200);
+  assert.equal(offset, 90_000);
+  assert.equal(authority.clockOffset('not a date', 1000, 1200), null);
+  assert.equal(authority.clockOffset(new Date(5000).toISOString(), 1200, 1000), null);
+});
+
+/* ---------------- server runtime: one authority, durable revisions ---------------- */
+
+function buildRuntime(checkpoints = { readTradingCheckpoint: async () => null, writeTradingCheckpoint: async () => {} }) {
+  const cache = new Map();
+  const rules = { pointValues: {}, maxTradesPerDay: 2, riskTargetDollars: 500 };
+  const mocks = {
+    './runtime-cache': { getCache: () => cache },
+    './jarvis-runtime': { appendRuntimeEvent: async () => {}, createRuntimeEvent: (event) => event },
+    './notify': { notifySoon() {} },
+    './trading-session': session,
+    './trading-rules': { cachedTradingRules: () => rules, getTradingRules: async () => rules },
+    './trading-store': { persistTradingTransition: async () => {} },
+    './trading-phase': phase,
+    './trading-checkpoint': checkpoints,
+    './trading-authority': authority,
+  };
+  const code = ts.transpileModule(readFileSync(new URL('../lib/trading-runtime.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  runInNewContext(code, { exports, require: (name) => { assert.ok(name in mocks, name); return mocks[name]; } });
+  return exports;
+}
+
+// Synthetic MNQ long, real-time timestamps so the server's future check is exercised honestly.
+const now = Date.now();
+const live = (secs) => new Date(now - 600_000 + secs * 1000).toISOString();
+const identity = {
+  positionId: 'obs-stage04:synthetic', positionDeviceId: 'stage04-device', positionContract: 'MNQZ2026',
+  positionOpenedAt: live(0), observationSource: 'SCREEN_OCR', status: 'OPEN', intentState: 'POSITION_OPEN',
+  symbol: 'MNQ', side: 'LONG', quantity: 1, entryPrice: 27060.75, stopPrice: 26936, targetPrice: 27299.75,
+  currentPrice: 27067.75, openPnl: 14,
+};
+const trade = { id: identity.positionId, symbol: 'MNQ', side: 'LONG', quantity: 1, status: 'OPEN', openedAt: live(0) };
+
+test('every accepted observation commits a strictly higher revision; rejected ones commit nothing', async () => {
+  const runtime = buildRuntime();
+  const submit = (secs, observer) => runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: live(secs), observer }, { durableTrades: false });
+  const s1 = await submit(1, identity);
+  const s2 = await submit(2, { ...identity, currentPrice: 27070 });
+  assert.ok(s1.authority.revision >= 1);
+  assert.equal(s2.authority.revision, s1.authority.revision + 1);
+  assert.equal(s2.authority.epoch, s1.authority.epoch);
+
+  const duplicate = await submit(2, { ...identity, currentPrice: 27070 });
+  assert.equal(duplicate.authority.revision, s2.authority.revision, 'identical repeat is a no-op');
+
+  const stale = await submit(1, { ...identity, currentPrice: 27000 });
+  assert.equal(stale.authority.revision, s2.authority.revision, 'reordered older reading rejected');
+  assert.equal(stale.observer.currentPrice, 27070);
+
+  const future = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: new Date(now + 3_600_000).toISOString(), observer: { ...identity, side: 'SHORT' } });
+  assert.equal(future.authority.revision, s2.authority.revision, 'far-future clock is a conflict, not a state');
+  assert.equal(future.observer.side, 'LONG');
+
+  const health = runtime.tradingAuthorityHealth();
+  assert.equal(health.rejected.DUPLICATE, 1);
+  assert.equal(health.rejected.STALE, 1);
+  assert.equal(health.rejected.FUTURE, 1);
+  assert.equal(health.lastRejection.reason, 'FUTURE');
+});
+
+test('trade identity and the revision survive disconnect, order modification and restart', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'jarvis-stage04-'));
+  const saved = process.env.JARVIS_TRADING_CHECKPOINT_DIR;
+  process.env.JARVIS_TRADING_CHECKPOINT_DIR = directory;
+  t.after(async () => {
+    if (saved === undefined) delete process.env.JARVIS_TRADING_CHECKPOINT_DIR;
+    else process.env.JARVIS_TRADING_CHECKPOINT_DIR = saved;
+    await rm(directory, { recursive: true });
+  });
+  let runtime = buildRuntime(checkpoint);
+  const submit = (secs, observer, extra = {}) => runtime.ingestTradingObservation(
+    { connection: 'OBSERVING', observedAt: live(secs), observer, trades: [trade], ...extra }, { durableTrades: false });
+
+  const opened = await submit(1, identity);
+  assert.equal(opened.observer.positionId, identity.positionId);
+
+  // Stop moved into profit: an order modification, same position.
+  const moved = await submit(2, { ...identity, stopPrice: 27070 });
+  assert.equal(moved.observer.positionId, identity.positionId);
+  assert.equal(moved.observer.stopPrice, 27070);
+  assert.ok(moved.authority.revision > opened.authority.revision);
+
+  // Observer disconnects: connection health changes, the position does not.
+  const disconnected = await runtime.ingestTradingObservation({ connection: 'DISCONNECTED', observedAt: live(3) }, { durableTrades: false });
+  assert.equal(disconnected.account.connection, 'DISCONNECTED');
+  assert.equal(disconnected.observer.positionId, identity.positionId);
+  assert.equal(disconnected.observer.status, 'OPEN');
+
+  // Server restart: a fresh runtime reads the durable checkpoint.
+  runtime = buildRuntime(checkpoint);
+  const restarted = await runtime.getTradingState();
+  assert.equal(restarted.observer.positionId, identity.positionId);
+  assert.equal(restarted.observer.stopPrice, 27070);
+  assert.equal(restarted.authority.epoch, disconnected.authority.epoch, 'same lineage after restart');
+  assert.equal(restarted.authority.revision, disconnected.authority.revision, 'no revision lost');
+
+  const resumed = await submit(4, { ...identity, stopPrice: 27070, currentPrice: 27080 });
+  assert.equal(resumed.authority.revision, restarted.authority.revision + 1, 'revisions keep increasing after restart');
+  assert.equal(resumed.observer.positionId, identity.positionId);
+
+  // A late reading from before the restart cannot move the state backwards.
+  const late = await submit(2, { ...identity, stopPrice: 26936 });
+  assert.equal(late.authority.revision, resumed.authority.revision);
+  assert.equal(late.observer.stopPrice, 27070);
+});
+
+test('browser or cloud snapshots can never replace the server trading state', async () => {
+  const runtime = buildRuntime();
+  const submit = (secs, observer, connection = 'OBSERVING') => runtime.ingestTradingObservation({ connection, observedAt: live(secs), observer });
+  // Even with no position and the server showing DISCONNECTED (the old restore condition).
+  const current = await submit(1, { status: 'FLAT', intentState: 'NONE' }, 'DISCONNECTED');
+  const snapshot = {
+    ...current, authority: { epoch: 'foreign', revision: 9999, committedAt: live(50) },
+    account: { ...current.account, connection: 'OBSERVING', lastObservedAt: live(50) },
+    observer: { ...current.observer, status: 'OPEN', side: 'SHORT', symbol: 'MNQ' },
+  };
+  const after = await runtime.restoreTradingState(snapshot);
+  assert.equal(after.account.connection, 'DISCONNECTED');
+  assert.equal(after.observer.status, 'FLAT');
+  assert.deepEqual(after.authority, current.authority);
+  await assert.rejects(() => runtime.restoreTradingState({ version: 2 }));
+});
+
+test('every trading page reads the shared authoritative feed', () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  for (const page of ['../app/trading-cockpit.tsx', '../app/agents-floor.tsx', '../app/domain-goals.tsx', '../app/jarvis-cloud-bridge.tsx']) {
+    const source = read(page);
+    assert.match(source, /use-trading-state/, page);
+    assert.doesNotMatch(source, /fetch\("\/api\/trading\/state"/, page + ' polls the state endpoint directly');
+  }
+  const restore = read('../app/api/system/restore/route.ts');
+  assert.doesNotMatch(restore, /restoreTradingState/, 'restore route never writes trading state');
+  const bridge = read('../app/jarvis-cloud-bridge.tsx');
+  assert.doesNotMatch(bridge, /trading: runtimeByKey\.get/, 'cloud bridge never sends trading snapshots to restore');
+});

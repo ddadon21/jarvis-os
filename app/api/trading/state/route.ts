@@ -1,4 +1,5 @@
-import { getTradingState } from "../../../../lib/trading-runtime";
+import { getTradingState, tradingAuthorityHealth } from "../../../../lib/trading-runtime";
+import { tradingFreshness } from "../../../../lib/trading-authority";
 import { countStoredTrades } from "../../../../lib/trading-store";
 import { observerPhase } from "../../../../lib/trading-phase";
 import { latestObserverDiagnostics } from "../../../../lib/observer-diagnostics";
@@ -17,5 +18,12 @@ export async function GET() {
     durableTradeCount,
     observerDiagnostics,
     observing: state.account.connection === "OBSERVING" || state.account.connection === "DEGRADED",
+    // Stage 04: the server is the sole authority. Clients apply a state only when this
+    // stamp is newer than the one they show; each value carries its own evidence age,
+    // computed on the server clock so desktop and phone show the same ages.
+    authority: state.authority ?? null,
+    freshness: tradingFreshness(state, now),
+    authorityHealth: tradingAuthorityHealth(),
+    servedAt: new Date(now).toISOString(),
   }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -9,6 +9,7 @@ import ts from 'typescript';
 import * as session from '../lib/trading-session.ts';
 import * as phase from '../lib/trading-phase.ts';
 import * as checkpoint from '../lib/trading-checkpoint.ts';
+import * as authority from '../lib/trading-authority.ts';
 import { confirmPositionSize, contractQuantity, estimatePnl, executionInstrument, executionPrice, latestObservedMetric, positionFinancials } from '../lib/trading-session.ts';
 import { inspectLocalOcrExecution, inspectSemanticExecution, fuseExecutionReads, normalizeFrameRead } from '../lib/trading-frame.ts';
 
@@ -118,6 +119,7 @@ function buildRuntime(checkpoints = { readTradingCheckpoint: async () => null, w
     './trading-store': { persistTradingTransition: async () => {} },
     './trading-phase': phase,
     './trading-checkpoint': checkpoints,
+    './trading-authority': authority,
   };
   const code = ts.transpileModule(readFileSync(new URL('../lib/trading-runtime.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

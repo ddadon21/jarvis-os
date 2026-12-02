@@ -1,6 +1,7 @@
 "use client";
 
 import { Activity, Crosshair, Radio, ShieldAlert, TriangleAlert, X } from "lucide-react";
+import { readAuthoritativeTradingState } from "./use-trading-state";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import styles from "./agents-floor.module.css";
@@ -125,9 +126,9 @@ export function useTradingFeed(fast: boolean) {
         return;
       }
       try {
-        const response = await fetch("/api/trading/state", { cache: "no-store" });
-        if (!response.ok) throw new Error(String(response.status));
-        const body = (await response.json()) as { state?: TradingSnapshot; durableTradeCount?: number | null };
+        // Stage 04: the same authoritative, never-backwards feed every screen uses.
+        const body = (await readAuthoritativeTradingState()) as { state?: TradingSnapshot; durableTradeCount?: number | null } | null;
+        if (!body) throw new Error("trading state unavailable");
         if (cancelled) return;
         if (body.state) {
           const snapshot = { ...body.state, durableTradeCount: body.durableTradeCount ?? null };

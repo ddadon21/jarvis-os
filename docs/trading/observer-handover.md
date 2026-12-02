@@ -21,9 +21,43 @@ Latest completed verification: **291 C#**, **151 Node**, and **5 isolated Postgr
 - Private backup: `%LOCALAPPDATA%\JarvisObserver-Stage01-backup-20261201-021356Z`. The SHA-256 manifest verifies 12,644 files with zero second-pass mismatches. Preserve original journals, screenshots, frames, logs, and outboxes. The 25 Observer-generated entries and 24 exits are disputed evidence, pending independent broker reconciliation.
 - The archive contains the `299.05` token and its journal propagation. The originating parser branch and the founder-reported missed genuine exit remain unverified. Screen observations alone cannot establish execution method, broker order ID, actual fill, or realized P&L. Verify the intended account marker for multi-account use.
 
+## Stage 04 · Authoritative desktop/mobile synchronization (implemented on `development/hjv-observer-stage04`, not released)
+
+| Requirement | Implementation |
+|---|---|
+| Server is the sole authority | `lib/trading-runtime.ts`: `restoreTradingState` can no longer replace server state; `/api/system/restore` never writes trading; the cloud bridge no longer sends trading snapshots to restore. Supabase `jarvis_state_snapshots` is a mirror only. |
+| Durable, monotonic versioning | `lib/trading-authority.ts`: every commit carries `authority = { epoch, revision, committedAt }`. Revision increases by 1 per accepted observation, is checkpointed on every commit (`server-lifecycle.json`), and continues after restart. On boot the most advanced copy of memory/cache/checkpoint wins. |
+| Stale, duplicate, conflicting, out-of-order | Observations older than the last accepted one (STALE), identical repeats (DUPLICATE) and readings > 2 min ahead of the server clock (FUTURE) change nothing; counters are in `/api/trading/state → authorityHealth`. Same-timestamp readings with different content (closure + follow-up read from one frame) are accepted. |
+| Same state on desktop and phone | `app/use-trading-state.ts`: one shared poller; a response is applied only when its stamp is newer. Trading cockpit, Floor (`agents-floor.tsx`), domain goals and the cloud mirror all read it; none polls the endpoint directly. |
+| Identity through disconnect, restart, order changes | Unchanged Stage 03 lifecycle, now covered by Stage 04 tests: stop moved into profit, Observer disconnect and server restart keep the same `positionId`, epoch and revision sequence. |
+| Independent freshness | `/api/trading/state → freshness`: connection, position, price, P&L and protective orders each carry `at`, `ageMs`, `LIVE/STALE/NONE`, computed on the server clock. Clients measure ages with the server clock (`serverNow()`, offset learned only from accepted responses), so a phone with a skewed clock shows the same ages as the desktop. |
+
+Visual design unchanged. No C# changes in Stage 04; the Observer protocol is unchanged.
+
+### Verification (synthetic evidence only)
+- Node: 163/163 (151 existing + 12 Stage 04 in `tests/trading-authority.test.mjs`). TypeScript clean. Production build passes.
+- Isolated PostgreSQL (PGlite): 5/5. Observer core (C#): 291/291 on Linux; Windows Release build via the `development/hjv-observer-stage04` workflow.
+- Browser parity (desktop 1440×900 + iPhone 15 Pro Max, synthetic MNQ long): identical HUD values at the same revision; a replayed older response does not move the phone back; a stale observation is rejected; no overflow, no page errors.
+- Full page crawl (10 pages × desktop + iPhone, every enabled button clicked): no page errors, no server errors, no overflow.
+
+### Must be validated on Dwight's PC before release (not done)
+1. Phone origin: the actual URL the iPhone uses (Tailscale name/IP + port) and whether `JARVIS_OWNER_PASSCODE` is set. Without it, owner login is off on that address.
+2. Windows: install the Stage 04 web build only in a controlled release (the launcher pulls the checked-out branch, so this branch must not be checked out on the live PC until approved). Confirm `%LOCALAPPDATA%\JarvisObserver\server-lifecycle.json` now updates on every accepted observation and carries `authority`.
+3. Read-only live check: one real trade from preparation to exit with desktop and phone open side by side; both must show the same revision (`/api/trading/state → authority`) and the same values; restart local JARVIS mid-trade and confirm the same `positionId` and a continuing revision.
+4. Keep journal sync disabled and the Stage 01 migration unapplied until a separately approved rollout; reconcile disputed history before any replay.
+
+### Known limitations
+- The cloud mirror (`jarvis_state_snapshots`) can still be written by any open browser; it is never read back as authority, but it is not itself conditional on revision.
+- Freshness limits are 15 s for price/P&L and 45 s for position/orders/connection (`FRESHNESS_LIMITS_MS`); the existing cockpit stale label keeps its own Stage 02 threshold.
+- Disk: the checkpoint is now written on every accepted observation (atomic temp-file rename).
+
+## Operations notes (Dec 2)
+- **Supabase:** no Supabase MCP/connector is attached to the Claude cloud session. The app uses Supabase from the browser and from `.env.local` on the PC; Stage 04 does not depend on it. Live Supabase checks must be done on the PC or after a connector is authorized.
+- **PC lead tasks idle since Nov 30:** the master sheet has not changed since rev 187, so neither "JARVIS FSBO enrich" (4:40) nor "JARVIS lead QA" (6:30) wrote anything. Not confirmable from the cloud. Most likely causes, in order: (1) both tasks run `claude -p`, which fails while the Claude usage limit is exhausted (Dwight hit the limit on Nov 30); (2) `JARVIS_SHEET_TOOL` not visible to the scheduled task's environment, which makes the run a silent no-op; (3) task conditions (runs only while logged on, will not start on battery). Confirm on the PC: `Get-ScheduledTask "JARVIS*" | Get-ScheduledTaskInfo` (LastRunTime, LastTaskResult) and the tail of `leadgen\enrich\nightly.log`. Schedules were not changed.
+
 ## Next priority
 
-**Stage 04 · Authoritative desktop/mobile synchronization.** Verify the phone's actual origin and session. Trace Observer → local JARVIS → checkpoint/state endpoint → both clients. Ensure both clients read the same authority, reject reordered state, preserve one position ID through disconnect and restart, and show each value's freshness separately from position and order state. Test locally with synthetic or preserved evidence. Follow with a separately approved controlled release and read-only live validation. Reconcile disputed history before considering any replay. Guard the endpoint and keep sync disabled before applying the Stage 01 index in a future approved rollout.
+**Stage 04 review and controlled release.** Independent review (SOP-003, creator ≠ approver) of `development/hjv-observer-stage04`, then the PC validations above, then a separately approved release and read-only live validation. Reconcile disputed history before considering any replay. Keep sync disabled before applying the Stage 01 index in a future approved rollout.
 
 ## Preserve the rest of JARVIS
 
