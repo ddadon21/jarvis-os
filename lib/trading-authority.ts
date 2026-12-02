@@ -162,7 +162,8 @@ export function tradingFreshness(state: FreshnessSource, nowMs: number): Trading
     position: ageOf(observer?.positionObservedAt ?? (observer?.status === "OPEN" ? observer?.observedAt : null), nowMs, FRESHNESS_LIMITS_MS.position),
     price: ageOf(observer?.currentPriceAt, nowMs, FRESHNESS_LIMITS_MS.price),
     pnl: ageOf(observer?.openPnlAt, nowMs, FRESHNESS_LIMITS_MS.pnl),
-    orders: ageOf(ordersAt ?? observer?.detailsObservedAt, nowMs, FRESHNESS_LIMITS_MS.orders),
+    // No protective order on screen means no order evidence: NONE, never a borrowed timestamp.
+    orders: ageOf(ordersAt, nowMs, FRESHNESS_LIMITS_MS.orders),
   };
 }
 

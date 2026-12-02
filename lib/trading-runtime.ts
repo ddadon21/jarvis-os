@@ -177,6 +177,8 @@ export type TradingRuntimeState = {
   note: string;
   /** Stage 04: authority stamp of the server commit that produced this state. */
   authority?: TradingAuthority;
+  /** Set only on a response to a rejected observation (never stored). */
+  rejectedObservation?: ObservationRejection;
   /** Fingerprint of the last accepted observation, so an identical repeat changes nothing. */
   lastObservationFingerprint?: string | null;
 };
@@ -271,6 +273,15 @@ async function writeState(state: TradingRuntimeState, prior?: TradingRuntimeStat
 export async function getTradingState(): Promise<TradingRuntimeState> {
   const existing = await readState();
   if (existing) return existing;
+  // Creating the first state is a commit: serialize it with observation commits and
+  // re-read inside, so a concurrent reader can never overwrite the first observation.
+  return serializeTrading(ensureTradingState);
+}
+
+/** Read or create the state. Callers must already hold the trading write lock. */
+async function ensureTradingState(): Promise<TradingRuntimeState> {
+  const existing = await readState();
+  if (existing) return existing;
   const initial = buildState({
     provider: "NOT CONNECTED",
     connection: "DISCONNECTED",
@@ -290,7 +301,7 @@ export async function restoreTradingState(state: TradingRuntimeState): Promise<T
   if (!state || state.version !== 1 || !state.account || !state.activeGoal || !Array.isArray(state.openTrades) || !Array.isArray(state.recentTrades)) {
     throw new Error("Invalid trading runtime snapshot.");
   }
-  return serializeTrading(() => getTradingState());
+  return serializeTrading(ensureTradingState);
 }
 
 const tradingWriters = globalThis as typeof globalThis & { __jarvisTradingWrite?: Promise<unknown> };
@@ -312,7 +323,7 @@ async function applyTradingObservation(
   options: { durableTrades?: boolean },
 ): Promise<TradingRuntimeState> {
   await getTradingRules().catch(() => null);
-  const previous = await getTradingState();
+  const previous = await ensureTradingState();
   // A slower vision response must not replace a more recent screen state, a reading
   // from a clock far in the future is a conflict, and an identical repeat changes nothing.
   const fingerprint = observationFingerprint({ input, durableTrades: options.durableTrades !== false });
@@ -321,12 +332,14 @@ async function applyTradingObservation(
     priorAt: Date.parse(previous.account.lastObservedAt ?? ""),
     nowMs: Date.now(),
     fingerprint,
-    priorFingerprint: previous.lastObservationFingerprint,
+    // Only a reading with its own timestamp can be a duplicate: a repeated body without
+    // observedAt is a heartbeat that refreshes the connection on the server clock.
+    priorFingerprint: input.observedAt ? previous.lastObservationFingerprint : null,
   });
   if (rejection) {
     health.rejected[rejection] += 1;
     health.lastRejection = { reason: rejection, observedAt: input.observedAt ?? null, at: new Date().toISOString() };
-    return previous;
+    return { ...previous, rejectedObservation: rejection };
   }
   const built = buildState(input, previous);
   const checkpoint = built.observer;

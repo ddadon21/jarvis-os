@@ -56,14 +56,16 @@ async function refresh(): Promise<void> {
       const apply = shouldApply(snapshot.data, next);
       // Freshness is recomputed by the server on every read; keep ages current even
       // when the state itself has not changed (same revision).
-      const sameRevision = !apply && next.freshness && snapshot.data
+      const sameRevision = !apply && Boolean(next.state) && snapshot.data
         && (next.authority?.revision ?? -1) === (snapshot.data.authority?.revision ?? -2)
         && next.authority?.epoch === snapshot.data.authority?.epoch;
       // Only a current response (newer or same revision) may set the server clock: a delayed,
       // cached or replayed older response must not skew every age on this device.
       if ((apply || sameRevision) && offset !== null) serverOffsetMs = offset;
       if (apply) snapshot = { data: next, error: false, receivedAt: Date.now() };
-      else if (sameRevision) snapshot = { data: { ...snapshot.data!, freshness: next.freshness, servedAt: next.servedAt, observing: next.observing }, error: false, receivedAt: Date.now() };
+      // Same revision = same committed state, but read-time fields (phase, freshness,
+      // diagnostics, durable count) are recomputed by the server on every read: take them all.
+      else if (sameRevision) snapshot = { data: next, error: false, receivedAt: Date.now() };
       else if (snapshot.error) snapshot = { ...snapshot, error: false };
       else return;
       emit();
@@ -123,7 +125,8 @@ export function useTradingState<S = Record<string, unknown>>(): {
 }
 
 /** For non-React callers (the cloud mirror): the newest accepted state, refreshed now. */
+/** Null when the latest refresh failed, so callers can show the feed as failed instead of stale data as live. */
 export async function readAuthoritativeTradingState(): Promise<TradingStateResponse | null> {
   await refresh();
-  return snapshot.data;
+  return snapshot.error ? null : snapshot.data;
 }

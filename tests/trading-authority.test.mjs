@@ -233,3 +233,43 @@ test('every trading page reads the shared authoritative feed', () => {
   const bridge = read('../app/jarvis-cloud-bridge.tsx');
   assert.doesNotMatch(bridge, /trading: runtimeByKey\.get/, 'cloud bridge never sends trading snapshots to restore');
 });
+
+/* ---------------- review fixes ---------------- */
+
+test('repeated readings without their own timestamp are heartbeats, not duplicates', async () => {
+  const runtime = buildRuntime();
+  const body = { connection: 'OBSERVING', observer: { status: 'FLAT', intentState: 'NONE' } };
+  const a = await runtime.ingestTradingObservation(body);
+  const b = await runtime.ingestTradingObservation(body);
+  assert.equal(b.rejectedObservation, undefined);
+  assert.equal(b.authority.revision, a.authority.revision + 1);
+  assert.ok(Date.parse(b.account.lastObservedAt) >= Date.parse(a.account.lastObservedAt));
+  const stamped = { ...body, observedAt: new Date(Date.now() + 1000).toISOString() };
+  await runtime.ingestTradingObservation(stamped);
+  const repeat = await runtime.ingestTradingObservation(stamped);
+  assert.equal(repeat.rejectedObservation, 'DUPLICATE', 'rejections are reported to the caller');
+});
+
+test('no protective order on screen means no order freshness', () => {
+  const f = authority.tradingFreshness({ observer: { status: 'OPEN', detailsObservedAt: at(1), protectiveOrders: [] } }, T0 + 2_000);
+  assert.equal(f.orders.state, 'NONE');
+});
+
+test('a reader cannot overwrite the first committed observation with a second initial state', async () => {
+  const runtime = buildRuntime();
+  const [read, ingested] = await Promise.all([
+    runtime.getTradingState(),
+    runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: live(600), observer: identity }),
+  ]);
+  const after = await runtime.getTradingState();
+  assert.equal(after.authority.epoch, ingested.authority.epoch, 'one lineage');
+  assert.equal(after.authority.epoch, read.authority.epoch);
+  assert.ok(after.authority.revision >= ingested.authority.revision);
+  assert.equal(after.account.connection, 'OBSERVING');
+});
+
+test('same-revision reads refresh read-time fields and failures are visible to every screen', () => {
+  const source = readFileSync(new URL('../app/use-trading-state.ts', import.meta.url), 'utf8');
+  assert.match(source, /else if \(sameRevision\) snapshot = \{ data: next,/);
+  assert.match(source, /return snapshot\.error \? null : snapshot\.data;/);
+});

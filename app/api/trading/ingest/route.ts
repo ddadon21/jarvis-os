@@ -22,5 +22,7 @@ export async function POST(request: Request) {
   }
 
   const state = await ingestTradingObservation({ ...body, connection: "OBSERVING" });
-  return Response.json({ ok: true, state });
+  // Stage 04: say when the server discarded the reading (stale, duplicate or future-dated).
+  const { rejectedObservation, ...current } = state;
+  return Response.json({ ok: true, accepted: !rejectedObservation, rejected: rejectedObservation ?? null, state: current });
 }
