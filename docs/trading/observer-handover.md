@@ -35,6 +35,14 @@ Latest completed verification: **291 C#**, **151 Node**, and **5 isolated Postgr
 1. On the PC, open `http://localhost:3000/api/trading/state`. If the response contains `"authority"`, the Stage 04 server is running.
 2. Open Finances. If it asks for a passcode, `6465c2f` or later is running.
 
+**Live evidence 2026-12-02 (founder's `/api/trading/state`, GC/MGC order preparation, Observer 1.1.21):** Stage 04 server confirmed running (`authority` revision 533). Defects found, to become permanent regression tests in the next repair stage:
+- **D1 Symbol misread (GC vs MGC).** Diagnostics: `wrongSymbolRate` 0.77 over 53 title-comparable reads; reads split between GC and MGC. A micro contract read as the full contract multiplies dollar risk by 10.
+- **D2 Chart risk ignored.** The chart chip read `riskUsd` 524 (≈ 12.5 pts × $10 × 4 MGC), but guardrails used the estimate of $5,000 (GC $100/pt) and raised a false RISK LIMIT. When the chart chip and the estimate disagree, the chart value (or "unknown") must win and the mismatch must be flagged.
+- **D3 Alerts on a draft ticket.** Six RISK LIMIT warnings in two minutes ($1,640–$10,160, LONG/SHORT flipping) while the order was only being prepared. Alerts should wait for a working order or a stable draft.
+- **D4 Stale phase displayed as current.** Phase stayed PREPARING_ORDER 2.5 h after the last reading (freshness correctly STALE). A stale draft should present as stale/waiting, not as an order being prepared now.
+- **D5 Cloud vision unavailable** on the PC (fallback reader). Check the AI Gateway / provider keys in `.env.local`.
+- **D6 (nit)** `/api/trading/state` exposes the internal `lastObservationFingerprint`; strip it from responses.
+
 **Version note:** every Observer build since `42ec283` still reports 1.1.21. The next Observer release must take a new version (see `docs/company/engineering/release-architecture.md` §7).
 
 **Next:** Stage 05 release record (template in release-architecture §6), cross-model review of `ced0294..9cc9d64`, then Stage 06 read-only validation on real trades.

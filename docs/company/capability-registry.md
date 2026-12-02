@@ -60,7 +60,8 @@ A connection available to DEV is not available to RUNTIME unless listed.
 | Vercel AI Gateway (Observer chart vision) | RUNTIME | CONFIGURED | Active dependency despite "Vercel historical" |
 | Vercel hosting | n/a | HISTORICAL | Do not use without founder direction |
 | Tailscale (phone → PC) | FOUNDER | VERIFIED 2026-12-01 | Phone reconnected after both ends were turned on |
-| Owner passcode | RUNTIME | UNVERIFIED | Founder to confirm `JARVIS_OWNER_PASSCODE` |
+| Owner passcode | RUNTIME | VERIFIED (founder, 2026-12-02) | Set on the PC; phone asks for it |
+| Observer chart vision fallback | RUNTIME | DEGRADED (2026-12-02) | State shows "Cloud vision unavailable"; check keys |
 | Market data / broker / execution APIs | n/a | PROPOSED | Phases H–I only |
 
 ## Models
