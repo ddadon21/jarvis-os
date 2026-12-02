@@ -26,7 +26,7 @@ internal static class Program
 
 internal static class ObserverInfo
 {
-    public const string Version = "1.1.21";
+    public const string Version = "1.2.0";
 }
 
 internal sealed class ObserverContext : ApplicationContext

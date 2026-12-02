@@ -7,6 +7,7 @@ on:
       - codex/observer-current-state
       - claude/vibrant-turing-xl9x8l
       - development/hjv-observer-stage04
+      - 'repair/**'
     paths:
       - 'desktop/JarvisObserver/**'
       - 'desktop/JarvisObserver.CoreTests/**'
@@ -60,6 +61,10 @@ jobs:
           New-Item -ItemType Directory -Force -Path '.\observer-release' | Out-Null
           Copy-Item $exe.FullName '.\observer-release\JarvisObserver.exe'
           Copy-Item '.\desktop\JarvisObserver\README.md' '.\observer-release\README.md'
+          # Release traceability (founder plan 1.7): checksum and source commit travel with the build.
+          $hash = (Get-FileHash '.\observer-release\JarvisObserver.exe' -Algorithm SHA256).Hash
+          "JarvisObserver.exe SHA256 $hash`nsource commit $env:GITHUB_SHA`nbranch $env:GITHUB_REF_NAME" | Out-File '.\observer-release\BUILD-INFO.txt' -Encoding utf8
+          Write-Host "SHA256 $hash"
 
       - name: Upload observer artifact
         uses: actions/upload-artifact@v4
