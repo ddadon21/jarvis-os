@@ -1,6 +1,6 @@
 # HJV capability registry
 
-**Living document.** Last updated 2026-12-02 by Claude Code. Update it whenever a capability is added, verified, degraded or removed.
+**Living document.** Last updated 2026-12-02 by Claude Code. Dependency audit: `engineering/runtime-independence.md`. Update it whenever a capability is added, verified, degraded or removed.
 
 **States**
 - **VERIFIED:** exercised and observed working, with the date and evidence.
@@ -36,6 +36,7 @@ A connection available to DEV is not available to RUNTIME unless listed.
 | Weekly SOP audit, morning PR check | Claude cloud scheduled tasks (another session) | CONFIGURED | Listed; read-only |
 | Legal-notice lead worker | PC Python | CONFIGURED | `leadgen/` |
 | Twilio reminder | Claude scheduled task, Dec 15 | CONFIGURED | One-shot |
+| Pulse + learning crons | `vercel.json` only | **DEGRADED: likely not running locally** | No local caller of `/api/cron/*` found (2026-12-02); verify on PC |
 
 ## Integrations
 | Integration | Access | State | Notes |
@@ -43,7 +44,8 @@ A connection available to DEV is not available to RUNTIME unless listed.
 | GitHub (git + REST) | DEV | VERIFIED 2026-12-02 | Push to development branch; Actions builds Observer on that branch |
 | Claude Docs (master lead sheet) | DEV + PC Claude | VERIFIED 2026-12-02 | Reads/writes rev 183–191. Not reachable by RUNTIME employees |
 | Gmail (send to Dwight / ntfy only; Annie = draft) | DEV | VERIFIED 2026-12-01 | Email guard hook enforces recipients |
-| Google Sheets (Annie's sheet) | DEV; RUNTIME read-only via OAuth | CONFIGURED | Runtime read via `spreadsheets.readonly` |
+| Google Sheets (Annie's sheet) | DEV; RUNTIME read-only via OAuth | CONFIGURED | Runtime read via `spreadsheets.readonly`; writing needs a new scope (founder consent) |
+| Gmail drafts from JARVIS itself | RUNTIME | CONFIGURED | OAuth already includes `gmail.compose` (`lib/google-workspace.ts`): Annie's draft can be made without Claude |
 | Google Calendar | DEV (connector); RUNTIME via Google OAuth | CONFIGURED | Code in `lib/google-workspace.ts`; not exercised |
 | Google Drive | DEV | CONFIGURED | Not exercised |
 | Zillow (MCP) | DEV | VERIFIED 2026-12-02 | Search + sold comps; cannot open active listings |

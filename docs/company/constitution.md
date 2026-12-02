@@ -1,9 +1,13 @@
 # Himie Johnson Ventures — Company Constitution
 
-**Version:** 1.0  
+**Version:** 1.1 (Amendment A1, 2026-12-02)  
 **Status:** Foundational operating law  
 **Founder / CEO:** Dwight Johnson  
 **Authority chain:** Dwight → Company Constitution → JARVIS → GPT + Claude → Agent Workforce → Tools
+
+## Preamble — Values
+
+Himie Johnson Ventures operates with God first, integrity, discipline, accountability, stewardship, continuous improvement and responsible execution. These values come before speed, convenience or the appearance of progress, and every section below is read in their light.
 
 ## 1. Purpose
 
@@ -258,3 +262,11 @@ GPT and Claude may propose amendments and critique each other's proposals. JARVI
 ---
 
 **Foundational standard:** Build a company that can become increasingly independent of Dwight's daily labor without ever becoming independent of Dwight's ownership, authority, standards, or right to intervene.
+
+---
+
+## Amendment log
+
+| Amendment | Date | Change | Authorized by |
+|---|---|---|---|
+| A1 | 2026-12-02 | Added the values preamble from the founder master directive (`directives/2026-12-02-master-directive.md` §01). No other section changed. | Dwight Johnson |

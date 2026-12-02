@@ -21,7 +21,25 @@ Latest completed verification: **291 C#**, **151 Node**, and **5 isolated Postgr
 - Private backup: `%LOCALAPPDATA%\JarvisObserver-Stage01-backup-20261201-021356Z`. The SHA-256 manifest verifies 12,644 files with zero second-pass mismatches. Preserve original journals, screenshots, frames, logs, and outboxes. The 25 Observer-generated entries and 24 exits are disputed evidence, pending independent broker reconciliation.
 - The archive contains the `299.05` token and its journal propagation. The originating parser branch and the founder-reported missed genuine exit remain unverified. Screen observations alone cannot establish execution method, broker order ID, actual fill, or realized P&L. Verify the intended account marker for multi-account use.
 
-## Stage 04 · Authoritative desktop/mobile synchronization (implemented on `development/hjv-observer-stage04`, not released)
+## Release status by evidence (2026-12-02)
+
+| Component | Implemented | Committed | Independently reviewed | Tested | Installed on PC | Running | Live validated |
+|---|---|---|---|---|---|---|---|
+| Stages 01–03 web/server (`lib/`, routes) | Yes | `ced0294` | **No** (Codex built; no cross-model review recorded) | Yes: 151 Node + 5 PGlite (Codex), re-run 2026-12-02 by Claude | Pulled to the PC with the development branch (PC HEAD seen at `6465c2f`, then pulled `9cc9d64`) | **Unverified** (see check below) | No |
+| Stages 01–03 Observer (C#) | Yes | `ced0294` | No | 291 C# tests; Windows Release build in CI run [46784926911](https://github.com/ddadon21/jarvis-os/actions/runs/46784926911) (at `2b2fbd9`) | **No**: PC runs Observer 1.1.21 built from `42ec283` (CI run [46359408853](https://github.com/ddadon21/jarvis-os/actions/runs/46359408853)) | Old build running | No |
+| Stage 01 database migration | Yes | `ced0294` | No | 5 PGlite checks | **Not applied** | n/a | n/a |
+| Stage 04 web/server | Yes | `2b2fbd9`, review fixes `fc5dba1` | **Partial**: separate Claude code-review pass (7 findings, all fixed); no Codex/GPT review yet, so SOP-003 creator ≠ approver is not yet met | 171 Node, 5 PGlite, desktop+iPhone parity 8/8, screen check 5 modes | Pulled to the PC (as above) | **Unverified**: the launcher reported "already running, not starting a second copy", so the running server may predate the pull | No |
+| Calendar privacy, THIS WEEK, Finances lock | Yes | `6465c2f` | No | Unit + browser tests | Pulled | Unverified | No |
+
+**Check to confirm what is running:**
+1. On the PC, open `http://localhost:3000/api/trading/state`. If the response contains `"authority"`, the Stage 04 server is running.
+2. Open Finances. If it asks for a passcode, `6465c2f` or later is running.
+
+**Version note:** every Observer build since `42ec283` still reports 1.1.21. The next Observer release must take a new version (see `docs/company/engineering/release-architecture.md` §7).
+
+**Next:** Stage 05 release record (template in release-architecture §6), cross-model review of `ced0294..9cc9d64`, then Stage 06 read-only validation on real trades.
+
+## Stage 04 · Authoritative desktop/mobile synchronization (implemented on `development/hjv-observer-stage04`; on the PC via the development branch; not formally released)
 
 | Requirement | Implementation |
 |---|---|
