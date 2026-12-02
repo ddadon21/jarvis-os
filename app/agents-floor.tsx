@@ -1,7 +1,8 @@
 "use client";
 
 import { Activity, Crosshair, Radio, ShieldAlert, TriangleAlert, X } from "lucide-react";
-import { readAuthoritativeTradingState } from "./use-trading-state";
+import { readAuthoritativeTradingState, serverNow } from "./use-trading-state";
+import { readingFresh } from "../lib/trading-risk-evidence";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import styles from "./agents-floor.module.css";
@@ -1057,7 +1058,9 @@ function TradingSessionScreen({ state, earned }: { state: TradingSnapshot | null
   const guard = state?.guardrails;
   // Planned risk belongs to the ticket on screen now; a stale draft (phase WAITING) shows "—".
   const riskPhase = state?.observer ? (state.observer.phase ?? observerPhase(state.observer)) : "WAITING";
-  const plannedRisk = riskPhase === "WAITING" ? null : guard?.plannedRisk ?? null;
+  // Same rule as the cockpit: only a current ticket reading (45 s) shows a planned risk.
+  const readingCurrent = readingFresh(state?.observer?.observedAt, new Date(serverNow()).toISOString());
+  const plannedRisk = riskPhase === "WAITING" || (!readingCurrent && state?.observer?.status !== "OPEN") ? null : guard?.plannedRisk ?? null;
   const trades = [...(state?.openTrades ?? []), ...(state?.recentTrades ?? [])]
     .sort((a, b) => Date.parse(b.closedAt ?? b.openedAt) - Date.parse(a.closedAt ?? a.openedAt))
     .slice(0, 7);

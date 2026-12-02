@@ -77,8 +77,13 @@ export function reconcileRisk(input: {
   };
 }
 
-/** A chart chip counts only while this fresh, measured from the reading that saw it. */
-export const CHIP_FRESH_MS = 45_000;
+/**
+ * ONE freshness window for everything about the ticket on screen: the chart chip, the risk
+ * warning and the cockpit display all go stale together, so they can never disagree.
+ * Same value as the cockpit's observation freshness and the stale-PREPARING phase rule.
+ */
+export const TICKET_READING_FRESH_MS = 45_000;
+
 /** A gap between ticket readings longer than this restarts the stability timer. */
 export const DRAFT_GAP_MS = 15_000;
 
@@ -88,13 +93,14 @@ export function draftKey(o: { symbol: string | null; side: string | null; quanti
 }
 
 /**
- * The chart chip is evidence for one ticket only: it must have been read on the ticket
- * now on screen (same key) and recently. Anything else is not chart evidence.
+ * The chart chip counts only when it was read IN THE SAME READING as the ticket now held
+ * (riskUsdAt equals the reading time and riskUsdKey equals the ticket), and that reading is
+ * current. A value from any earlier reading, even of identical terms, never counts.
  */
-export function chipUsable(chip: { riskUsd?: number | null; riskUsdKey?: string | null; riskUsdAt?: string | null }, currentKey: string, at: string): boolean {
-  if (chip.riskUsd == null || !chip.riskUsdKey || chip.riskUsdKey !== currentKey) return false;
-  const age = Date.parse(at) - Date.parse(chip.riskUsdAt ?? "");
-  return Number.isFinite(age) && age >= 0 && age <= CHIP_FRESH_MS;
+export function chipUsable(o: { riskUsd?: number | null; riskUsdKey?: string | null; riskUsdAt?: string | null; observedAt: string | null; symbol: string | null; side: string | null; quantity: number | null; entryPrice: number | null; stopPrice: number | null }, at: string): boolean {
+  if (o.riskUsd == null || !o.riskUsdAt || !o.observedAt) return false;
+  if (o.riskUsdAt !== o.observedAt || o.riskUsdKey !== draftKey(o)) return false;
+  return readingFresh(o.observedAt, at);
 }
 
 export type DraftTrack = { key: string; since: string; lastReadAt: string; reads: number };
@@ -116,16 +122,14 @@ export function trackDraft(previous: DraftTrack | null | undefined, key: string 
   return { key, since: readAt, lastReadAt: readAt, reads: 1 };
 }
 
-/** An alert needs a reading of the ticket this recent: a re-sent old reading never raises one. */
-export const ALERT_READ_FRESH_MS = 15_000;
-
+/** Is the ticket reading current? (One window: TICKET_READING_FRESH_MS.) */
 export function readingFresh(readAt: string | null | undefined, at: string): boolean {
   const age = Date.parse(at) - Date.parse(readAt ?? "");
-  return Number.isFinite(age) && age >= 0 && age <= ALERT_READ_FRESH_MS;
+  return Number.isFinite(age) && age >= 0 && age <= TICKET_READING_FRESH_MS;
 }
 
 /**
- * A risk alert needs a fresh reading of the ticket (ALERT_READ_FRESH_MS), and then either a
+ * A risk alert needs a current reading of the ticket (TICKET_READING_FRESH_MS), and then either a
  * working order or a draft seen unchanged in 2+ readings spanning DRAFT_STABLE_MS.
  */
 export function riskAlertReady(input: { working: boolean; draft: DraftTrack | null; readAt: string | null | undefined; at: string }): boolean {

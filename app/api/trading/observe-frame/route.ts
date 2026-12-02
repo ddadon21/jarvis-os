@@ -484,8 +484,6 @@ function mapFrameToObservation(frame: FrameRead, observedAt: string, previousOpe
       stopPrice: frame.stopPrice,
       targetPrice: frame.targetPrice,
       riskUsd: frame.riskUsd ?? null,
-      // A carried chip travels with its original read time and ticket (never restamped).
-      ...(frame.riskUsdAt ? { riskUsdAt: frame.riskUsdAt, riskUsdKey: frame.riskUsdKey ?? null } : {}),
       rewardUsd: frame.rewardUsd ?? null,
       openPnl: frame.openPnl,
       currentPriceAt: frame.currentPriceAt === undefined && frame.currentPrice != null ? observedAt : frame.currentPriceAt,

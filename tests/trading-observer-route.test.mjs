@@ -201,7 +201,7 @@ test('a reading the runtime rejects is reported as rejected on every write path,
   }
 });
 
-test('a chart risk chip carried by the frame merge reaches the runtime with its original read time', async () => {
+test('a chart risk chip is never carried into a reading that does not show it', async () => {
   const readAt = later(0);
   const prior = {
     status: 'UNKNOWN', intentState: 'PREPARING', symbol: 'MNQ', side: 'LONG', quantity: 2, orderType: 'LIMIT',
@@ -210,11 +210,8 @@ test('a chart risk chip carried by the frame merge reaches the runtime with its 
   };
   const h = harness({ initialObserver: prior });
   await h.post(local(), 2); // same ticket, no RISK field on this frame
-  const sent = h.observations.at(-1).observer;
-  assert.equal(sent.riskUsd, 524, 'carried for the same ticket');
-  assert.equal(sent.riskUsdAt, readAt, 'with the time it was actually read, not this upload');
+  assert.equal(h.observations.at(-1).observer.riskUsd, null, 'not carried');
   const fresh = harness({ initialObserver: prior });
   await fresh.post(local('|RISK=530'), 2);
-  assert.equal(fresh.observations.at(-1).observer.riskUsd, 530);
-  assert.equal(fresh.observations.at(-1).observer.riskUsdAt, undefined, 'a freshly read chip is stamped by the runtime');
+  assert.equal(fresh.observations.at(-1).observer.riskUsd, 530, 'a chip in this reading is used');
 });

@@ -122,16 +122,15 @@ test('review #1: a chart chip read on one ticket never prices another (GC workin
   assert.equal(s.guardrails.activeAlert?.rule, 'RISK_LIMIT', 'the real $5,000 risk is warned at a $1,000 target');
 });
 
-test('review #1: a resize or stop edit does not inherit the old ticket chip in the frame merge', () => {
+test('the frame merge never carries a chart chip between readings, even for the same ticket', () => {
   const seenAt = '2026-12-02T15:00:00.000Z';
   const previous = { ...recorded, status: 'PENDING', intentState: 'PREPARING', symbol: 'MGC', riskUsd: 524, riskUsdAt: seenAt, riskUsdKey: 'k', observedAt: seenAt, detailsObservedAt: seenAt, evidence: [] };
   const read = (changes) => frames.normalizeFrameRead({ positionStatus: 'PENDING', intentState: 'PREPARING', symbol: 'MGC', side: 'LONG', quantity: 4, orderType: 'STOP', entryPrice: 3649.5, stopPrice: 3637, confidence: 0.9, evidence: [], ...changes });
   const later = '2026-12-02T15:00:02.000Z';
-  assert.equal(frames.mergeSemanticWithPrevious(read({}), previous, later).riskUsd, 524, 'same ticket keeps its chip');
-  assert.equal(frames.mergeSemanticWithPrevious(read({}), previous, later).riskUsdAt, seenAt, 'a carried chip keeps its original read time');
-  assert.equal(frames.mergeSemanticWithPrevious(read({}), { ...previous, riskUsdAt: null }, later).riskUsd, null, 'no read time: not carried');
-  assert.equal(frames.mergeSemanticWithPrevious(read({ quantity: 8 }), previous, later).riskUsd, null, 'resize: chip not carried');
-  assert.equal(frames.mergeSemanticWithPrevious(read({ stopPrice: 3630 }), previous, later).riskUsd, null, 'stop edit: chip not carried');
+  for (const changes of [{}, { quantity: 8 }, { stopPrice: 3630 }]) {
+    assert.equal(frames.mergeSemanticWithPrevious(read(changes), previous, later).riskUsd, null, JSON.stringify(changes));
+  }
+  assert.equal(frames.mergeSemanticWithPrevious(read({ riskUsd: 530 }), previous, later).riskUsd, 530, 'a chip in this reading is used');
 });
 
 test('review #1: a chip older than 45 s is not chart evidence, even on the same ticket', async () => {
@@ -172,19 +171,22 @@ test('review #3: re-sent old readings do not complete the 10 s draft timer; gaps
 
 /* ---------------- Codex re-review of 97d3531: regressions ---------------- */
 
-test('re-review #1: a chip carried through the frame merge keeps its read time and expires on schedule', async () => {
+test('re-review #1 / 3rd review #3: chip at 0 s, chipless reading at 4 s, held at 48 s', async () => {
   const runtime = buildRuntime(1000);
   const gcOrder = { ...recorded, symbol: 'GC', status: 'PENDING', intentState: 'ORDER_WORKING' };
   const first = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(0), observer: { ...gcOrder, riskUsd: 524 } });
   assert.equal(first.guardrails.plannedRiskSource, 'CHART');
-  // Chipless frames: the merge carries $524 with its original stamp (as the route now forwards it).
-  const carried = { ...gcOrder, riskUsd: 524, riskUsdAt: first.observer.riskUsdAt, riskUsdKey: first.observer.riskUsdKey };
-  const s4 = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(4), observer: carried });
-  assert.equal(s4.observer.riskUsdAt, first.observer.riskUsdAt, 'not restamped');
-  const s48 = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(48), observer: carried });
-  assert.equal(s48.guardrails.plannedRiskSource, 'ESTIMATED', 'expired 45 s after it was read');
+  const { riskUsd: _none, ...chipless } = gcOrder;
+  const s4 = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(4), observer: chipless });
+  assert.equal(s4.guardrails.plannedRiskSource, 'ESTIMATED', 'the 0 s chip does not price the 4 s reading');
+  assert.equal(s4.guardrails.activeAlert?.rule, 'RISK_LIMIT', 'the $5,000 estimate is warned at once, on a current reading');
+  // Held at 48 s: an inconclusive upload re-sends the 4 s reading (44 s old, still current).
+  const s48 = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(48), observer: { ...s4.observer } });
   assert.equal(s48.guardrails.plannedRisk, 5000);
-  assert.equal(s48.guardrails.activeAlert?.rule, 'RISK_LIMIT', 'the real risk is warned');
+  assert.equal(s48.guardrails.activeAlert?.rule, 'RISK_LIMIT', 'display and warning agree while the reading is current');
+  // Held at 50 s: the 4 s reading is now 46 s old. Not current: no warning (and the cockpit blanks the risk).
+  const s50 = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(50), observer: { ...s4.observer } });
+  assert.equal(s50.guardrails.activeAlert, null);
 });
 
 test('re-review #2: a chip never survives the end of its ticket, even for a new ticket with identical terms', async () => {
@@ -211,4 +213,31 @@ test('re-review #3: a stale draft never raises a new warning when its chip expir
   assert.equal(resent.guardrails.plannedRiskSource, 'ESTIMATED');
   assert.equal(resent.guardrails.activeAlert, null, 'no fresh ticket reading: no new warning');
   assert.equal(phase.observerPhase(resent.observer, Date.parse(at(60))), 'WAITING');
+});
+
+/* ---------------- Codex third review (4a21106): regressions ---------------- */
+
+test('3rd review #1: a chip never comes back when the ticket changes and returns to the same terms', async () => {
+  const runtime = buildRuntime(450);
+  const order = { ...recorded, symbol: 'MGC', status: 'PENDING', intentState: 'ORDER_WORKING' };
+  const s0 = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(0), observer: { ...order, riskUsd: 400 } });
+  assert.equal(s0.guardrails.plannedRisk, 400);
+  const { riskUsd: _none, ...chipless } = order;
+  const s2 = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(2), observer: { ...chipless, quantity: 8 } });
+  assert.equal(s2.guardrails.plannedRiskSource, 'ESTIMATED');
+  const s4 = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(4), observer: chipless });
+  assert.equal(s4.guardrails.plannedRiskSource, 'ESTIMATED', 'the old $400 chip is not reused');
+  assert.equal(s4.guardrails.plannedRisk, 500);
+  assert.equal(s4.guardrails.activeAlert?.rule, 'RISK_LIMIT', '$500 over a $450 target is warned');
+});
+
+test('3rd review #2: FLAT with a visible draft keeps the chip read on that draft', async () => {
+  const runtime = buildRuntime(1000);
+  const draft = { ...recorded, symbol: 'GC', status: 'FLAT', intentState: 'PREPARING', riskUsd: 524 };
+  await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(0), observer: draft });
+  const s = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: at(11), observer: draft });
+  assert.equal(phase.observerPhase(s.observer, Date.parse(at(11))), 'PREPARING_ORDER');
+  assert.equal(s.guardrails.plannedRiskSource, 'CHART');
+  assert.equal(s.guardrails.plannedRisk, 524);
+  assert.equal(s.guardrails.activeAlert, null, '$524 chart risk is inside $1,000: no false warning');
 });

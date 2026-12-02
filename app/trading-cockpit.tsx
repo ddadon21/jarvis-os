@@ -377,7 +377,7 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
       : `RISK CHECK · using the chart · estimate ${plainDollars(mismatch.estimatedRisk)} disagrees`
     : null;
   // A warning is about the ticket on screen now: never shown while the phase is WAITING.
-  const activeAlert = liveStateFresh && executionActive ? guardrails?.activeAlert ?? null : null;
+  const activeAlert = liveStateFresh && observationFresh && executionActive ? guardrails?.activeAlert ?? null : null;
 
   useEffect(() => {
     if (!activeAlert || activeAlert.id === lastAlertSoundId.current) return;

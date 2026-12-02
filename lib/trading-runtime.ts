@@ -859,7 +859,9 @@ function bindChartChip(
   // The ticket ended (flat, or no order on screen): its chip is gone with it and can never
   // price a later ticket, even one with identical terms. An open position keeps the value
   // for display only; with no binding it never counts as planned-risk evidence.
-  if (next.status === "FLAT" || next.intentState === "NONE") return { ...next, riskUsd: null, riskUsdAt: null, riskUsdKey: null };
+  // FLAT with a draft or working order visible (PREPARING / ORDER_WORKING) is still a ticket.
+  const ticketOnScreen = next.intentState === "PREPARING" || next.intentState === "ORDER_WORKING" || next.status === "PENDING";
+  if (!ticketOnScreen && (next.status === "FLAT" || next.intentState === "NONE")) return { ...next, riskUsd: null, riskUsdAt: null, riskUsdKey: null };
   if (next.status === "OPEN") return { ...next, riskUsdAt: null, riskUsdKey: null };
   if (input && typeof input.riskUsdAt === "string") return { ...next, riskUsdAt: input.riskUsdAt, riskUsdKey: input.riskUsdKey ?? null };
   if (input && typeof input.riskUsd === "number") return { ...next, riskUsdAt: next.observedAt, riskUsdKey: draftKey(next) };
@@ -903,7 +905,7 @@ function buildGuardrails(
     ? { risk: financials.initialRisk, source: financials.initialRisk == null ? null : "ESTIMATED" as const, mismatch: null }
     : reconcileRisk({
       symbol: observer.symbol, quantity: observer.quantity, entryPrice: observer.entryPrice, stopPrice: observer.stopPrice,
-      chartRisk: chipUsable(observer, draftKey(observer), observedAt) ? observer.riskUsd : null, estimatedRisk: financials.initialRisk, pointValueOf: (symbol) => pointValue(symbol, rules.pointValues),
+      chartRisk: chipUsable(observer, observedAt) ? observer.riskUsd : null, estimatedRisk: financials.initialRisk, pointValueOf: (symbol) => pointValue(symbol, rules.pointValues),
     });
   const plannedRisk = evidence.risk;
   const plannedReward = financials.combinedTargetReward;
