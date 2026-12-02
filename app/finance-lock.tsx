@@ -6,9 +6,8 @@
  */
 import { Lock } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createUnlockGuard, phaseWhenHidden, type FinanceLockPhase as Phase } from "../lib/finance-lock-flow";
 import styles from "./finance-lock.module.css";
-
-type Phase = "CHECKING" | "SET" | "LOCKED" | "OPEN" | "UNAVAILABLE";
 
 export default function FinanceLock({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>("CHECKING");
@@ -16,7 +15,7 @@ export default function FinanceLock({ children }: { children: ReactNode }) {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const hiddenDuringCheck = useRef(false);
+  const guard = useRef(createUnlockGuard());
 
   useEffect(() => {
     let cancelled = false;
@@ -31,8 +30,8 @@ export default function FinanceLock({ children }: { children: ReactNode }) {
   useEffect(() => {
     const relock = () => {
       if (!document.hidden) return;
-      hiddenDuringCheck.current = true;
-      setPhase((current) => (current === "OPEN" ? "LOCKED" : current));
+      guard.current.hidden();
+      setPhase(phaseWhenHidden);
     };
     document.addEventListener("visibilitychange", relock);
     return () => document.removeEventListener("visibilitychange", relock);
@@ -43,7 +42,7 @@ export default function FinanceLock({ children }: { children: ReactNode }) {
     setError(null);
     if (phase === "SET" && pin !== confirm) { setError("The two passcodes don't match."); return; }
     setBusy(true);
-    hiddenDuringCheck.current = false;
+    guard.current.begin();
     try {
       const response = await fetch("/api/finance/lock", {
         method: "POST",
@@ -56,8 +55,7 @@ export default function FinanceLock({ children }: { children: ReactNode }) {
       setConfirm("");
       // If the page was hidden while the passcode was being checked, stay covered: the
       // next person to look at the screen must enter it again.
-      if (document.hidden || hiddenDuringCheck.current) { setPhase("LOCKED"); return; }
-      setPhase("OPEN");
+      setPhase(guard.current.accepted(document.hidden));
     } catch {
       setError("Local JARVIS is not reachable.");
     } finally {

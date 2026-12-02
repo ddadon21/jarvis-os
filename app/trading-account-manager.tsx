@@ -23,6 +23,7 @@ import { ChangeEvent, FormEvent, useEffect, useMemo, useState, type ReactNode } 
 import fl from "./floating.module.css";
 import { createPortal } from "react-dom";
 import { getSupabaseBrowserClient } from "../lib/supabase-browser";
+import { cloudAccessGranted } from "../lib/trading-cloud-access";
 import { writeObsidianNote } from "../lib/obsidian-bridge-client";
 
 type AccountStage = "EVAL" | "FUNDED";
@@ -856,6 +857,10 @@ export default function TradingAccountManager({
   const [user, setUser] = useState<User | null>(null);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [cloudReady, setCloudReady] = useState(false);
+  // The user the workspace access check succeeded for. Access never carries over to a
+  // different signed-in user (see lib/trading-cloud-access.ts).
+  const [cloudGrantedTo, setCloudGrantedTo] = useState<string | null>(null);
+  const cloudAccess = cloudAccessGranted({ userId: user?.id, grantedTo: cloudGrantedTo, workspaceId, ready: cloudReady });
   const [cloudStatus, setCloudStatus] = useState<CloudStatus>("LOCAL");
   const [cloudMessage, setCloudMessage] = useState("Local cache active");
   const [authEmail, setAuthEmail] = useState("");
@@ -901,6 +906,7 @@ export default function TradingAccountManager({
       if (!session?.user) {
         setWorkspaceId(null);
         setCloudReady(false);
+        setCloudGrantedTo(null);
         setCloudStatus("LOCAL");
         setCloudMessage("Local cache active");
       }
@@ -914,10 +920,15 @@ export default function TradingAccountManager({
 
   useEffect(() => {
     if (!hydrated || !user) return;
+    const currentUserId = user.id;
     let cancelled = false;
     const supabase = getSupabaseBrowserClient();
 
     async function initializeCloud() {
+      // A new user (including a direct switch between accounts) starts with no access.
+      setWorkspaceId(null);
+      setCloudReady(false);
+      setCloudGrantedTo(null);
       setCloudStatus("CONNECTING");
       setCloudMessage("Connecting permanent memory…");
 
@@ -931,6 +942,7 @@ export default function TradingAccountManager({
         }
 
         setWorkspaceId(id);
+        setCloudGrantedTo(currentUserId);
         const remote = await loadCloudSnapshot(supabase, id);
         if (cancelled) return;
 
@@ -974,7 +986,7 @@ export default function TradingAccountManager({
   }, [hydrated, user?.id]);
 
   useEffect(() => {
-    if (!hydrated || !cloudReady || !workspaceId || !user) return;
+    if (!hydrated || !cloudAccess || !workspaceId || !user) return;
     const supabase = getSupabaseBrowserClient();
     const timer = window.setTimeout(() => {
       setCloudStatus("SYNCING");
@@ -1006,7 +1018,7 @@ export default function TradingAccountManager({
     }, 800);
 
     return () => window.clearTimeout(timer);
-  }, [accounts, journal, selectedId, selectedDay, hydrated, cloudReady, workspaceId, user?.id]);
+  }, [accounts, journal, selectedId, selectedDay, hydrated, cloudAccess, workspaceId, user?.id]);
 
   const account = accounts.find((item) => item.id === selectedId) ?? accounts[0] ?? null;
 
@@ -1097,7 +1109,7 @@ export default function TradingAccountManager({
         return;
       }
 
-      if (cloudReady && workspaceId && user) {
+      if (cloudAccess && workspaceId && user) {
         try {
           const supabase = getSupabaseBrowserClient();
           const dayId = await getCloudTradingDay(supabase, workspaceId, entryKey(account, selectedDay));
@@ -1136,7 +1148,7 @@ export default function TradingAccountManager({
       active = false;
       for (const url of objectUrls) URL.revokeObjectURL(url);
     };
-  }, [account, selectedDay, journal, cloudReady, workspaceId, user?.id, imageRevision]);
+  }, [account, selectedDay, journal, cloudAccess, workspaceId, user?.id, imageRevision]);
 
   function patchAccount(patch: Partial<TradingAccount>) {
     if (!account) return;
@@ -1152,7 +1164,7 @@ export default function TradingAccountManager({
   }
 
   async function archiveCloudAccount(clientId: string) {
-    if (!cloudReady || !workspaceId || !user) return;
+    if (!cloudAccess || !workspaceId || !user) return;
     const supabase = getSupabaseBrowserClient();
     await supabase
       .from("trading_accounts")
@@ -1172,7 +1184,7 @@ export default function TradingAccountManager({
   }
 
   async function recordCycleOutcome(target: TradingAccount, outcome: "PASSED" | "BLOWN") {
-    if (!cloudReady || !workspaceId || !user) return;
+    if (!cloudAccess || !workspaceId || !user) return;
     const supabase = getSupabaseBrowserClient();
     try {
       await pushCloudSnapshot(supabase, workspaceId, accounts, journal, selectedId);
@@ -1270,7 +1282,7 @@ export default function TradingAccountManager({
     fileName: string,
     imageId: string,
   ) {
-    if (!cloudReady || !workspaceId || !user) return;
+    if (!cloudAccess || !workspaceId || !user) return;
     const isVideo = blob.type.startsWith("video/");
     const extension = isVideo ? (blob.type.includes("quicktime") ? "mov" : blob.type.includes("webm") ? "webm" : "mp4") : "jpg";
     const contentType = isVideo ? blob.type : "image/jpeg";
@@ -1340,7 +1352,7 @@ export default function TradingAccountManager({
       };
       setJournal(nextJournal);
 
-      if (cloudReady && workspaceId && user) {
+      if (cloudAccess && workspaceId && user) {
         setCloudStatus("SYNCING");
         setCloudMessage(`Uploading ${prepared.length} trade image${prepared.length === 1 ? "" : "s"}…`);
         const supabase = getSupabaseBrowserClient();
@@ -1396,7 +1408,7 @@ export default function TradingAccountManager({
 
       let remainingCount = Math.max(0, (previous.imageCount ?? imageItems.length) - 1);
 
-      if (item.source === "CLOUD" && cloudReady && workspaceId && user && item.attachmentId) {
+      if (item.source === "CLOUD" && cloudAccess && workspaceId && user && item.attachmentId) {
         const supabase = getSupabaseBrowserClient();
         const staleLocalImages = await listLocalImages(imageKey(account, selectedDay));
         for (const localImage of staleLocalImages) await removeImage(localImage.key);
@@ -1620,7 +1632,7 @@ export default function TradingAccountManager({
   );
   // The trading calendar is private: it shows only while signed in to JARVIS Cloud.
   // Shown only after JARVIS Cloud sign-in AND verified workspace access, never from the browser cache alone.
-  const calendarLocked = !(user && cloudReady && workspaceId);
+  const calendarLocked = !cloudAccess;
   const dailyPnl: Record<string, number> | null = calendarLocked ? null : Object.fromEntries(
     Object.entries(journal)
       .filter(([key, entry]) => key.startsWith(phaseKey(account) + ":") && !key.endsWith(":image") && typeof entry?.pnl === "number" && Number.isFinite(entry.pnl))
@@ -1703,7 +1715,7 @@ export default function TradingAccountManager({
           <article className="trading-card account-input-card">
             <div className="trading-card-head">
               <span>ACCOUNT INPUT</span>
-              <b>{cloudReady ? "CLOUD SOURCE" : "LOCAL CACHE"}</b>
+              <b>{cloudAccess ? "CLOUD SOURCE" : "LOCAL CACHE"}</b>
             </div>
             <div className="account-input-grid">
               <label><span>PROP FIRM</span><input value={account.firm} onChange={(event) => patchAccount({ firm: event.target.value })} /></label>
@@ -1729,7 +1741,7 @@ export default function TradingAccountManager({
               )}
             </div>
             <p className="account-input-note">
-              {cloudReady
+              {cloudAccess
                 ? "Supabase is now the permanent source of truth. Changes are cached locally for speed and synced to JARVIS memory automatically."
                 : "Local cache is active. Connect JARVIS Cloud above once and this account, calendar, notes and future trade images persist across deployments and devices."}
             </p>
@@ -1819,7 +1831,7 @@ export default function TradingAccountManager({
               <label className="journal-image-upload">
                 <ImagePlus size={18} />
                 <span>{imageBusy ? "PROCESSING..." : imageItems.length ? "ADD MORE PICTURES OR VIDEOS" : "ADD TRADE PICTURES OR VIDEOS"}</span>
-                <small>{cloudReady ? "Pictures and videos save permanently to JARVIS Cloud" : "Stored locally until JARVIS Cloud is connected"}</small>
+                <small>{cloudAccess ? "Pictures and videos save permanently to JARVIS Cloud" : "Stored locally until JARVIS Cloud is connected"}</small>
                 <input type="file" accept="image/*,video/*" multiple onChange={(event) => void onImageChange(event)} disabled={imageBusy} />
               </label>
             </div>

@@ -191,12 +191,13 @@ test('trade identity and the revision survive disconnect, order modification and
   const restarted = await runtime.getTradingState();
   assert.equal(restarted.observer.positionId, identity.positionId);
   assert.equal(restarted.observer.stopPrice, 27070);
-  assert.equal(restarted.authority.epoch, disconnected.authority.epoch, 'recovered state keeps its stamp until the next commit');
+  assert.notEqual(restarted.authority.epoch, disconnected.authority.epoch, 'the restarted process serves under its own epoch at once');
   assert.equal(restarted.authority.revision, disconnected.authority.revision, 'no revision lost');
+  assert.equal(authority.acceptsAuthority(disconnected.authority, restarted.authority), true, 'open screens move to the recovered state');
 
   const resumed = await submit(4, { ...identity, stopPrice: 27070, currentPrice: 27080 });
   assert.equal(resumed.authority.revision, restarted.authority.revision + 1, 'revisions keep increasing after restart');
-  assert.notEqual(resumed.authority.epoch, restarted.authority.epoch, 'each server process commits under its own epoch');
+  assert.equal(resumed.authority.epoch, restarted.authority.epoch, 'one epoch per server process');
   assert.equal(authority.acceptsAuthority(disconnected.authority, resumed.authority), true, 'clients accept the first commit after restart');
   assert.equal(resumed.observer.positionId, identity.positionId);
 
@@ -278,13 +279,52 @@ test('same-revision reads refresh read-time fields and failures are visible to e
 
 /* ---------------- independent review fixes (Codex, 2026-12-02) ---------------- */
 
-test('a failed checkpoint write is recorded in authority health, never silent', async () => {
-  const runtime = buildRuntime({ readTradingCheckpoint: async () => null, writeTradingCheckpoint: async () => 'FAILED' });
-  const state = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: live(700), observer: identity });
-  assert.ok(state.authority.revision >= 1, 'operations continue');
+test('a reading whose checkpoint cannot be saved is not published; the next saved reading recovers', async () => {
+  let failing = true;
+  const writes = [];
+  const runtime = buildRuntime({
+    readTradingCheckpoint: async () => null,
+    writeTradingCheckpoint: async (state) => { writes.push(state.authority.revision); return failing ? 'FAILED' : 'SAVED'; },
+  });
+  failing = false;
+  const open = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: live(700), observer: identity }, { durableTrades: false });
+  failing = true;
+  const exit = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: live(701), observer: { ...identity, currentPrice: 27100 } }, { durableTrades: false });
+  assert.equal(exit.rejectedObservation, 'NOT_DURABLE');
+  assert.equal(exit.authority.revision, open.authority.revision, 'nothing published');
+  assert.equal(writes.filter((r) => r === open.authority.revision + 1).length, 2, 'one retry before giving up');
+  const shown = await runtime.getTradingState();
+  assert.equal(shown.authority.revision, open.authority.revision, 'every screen keeps the last saved state');
+  assert.equal(shown.observer.currentPrice, identity.currentPrice);
   const health = runtime.tradingAuthorityHealth();
-  assert.ok(health.checkpointFailures >= 1);
+  assert.equal(health.checkpointFailures, 1);
+  assert.equal(health.rejected.NOT_DURABLE, 1);
   assert.ok(health.lastCheckpointFailureAt);
+  failing = false;
+  const retried = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: live(702), observer: { ...identity, currentPrice: 27100 } }, { durableTrades: false });
+  assert.equal(retried.rejectedObservation, undefined);
+  assert.equal(retried.authority.revision, open.authority.revision + 1, 'the next frame publishes the change once saved');
+});
+
+test('restart: the recovered state is served under the new epoch at once, so an open screen moves to it', async () => {
+  const saved = { version: 1, account: { lastObservedAt: live(10), connection: 'OBSERVING' }, openTrades: [], recentTrades: [],
+    activeGoal: { title: 'PASS CURRENT ACCOUNT', status: 'ACTIVE', progress: null, nextRightStep: '' },
+    guardrails: { rules: { maxTradesPerDay: 2, riskTargetDollars: 500 }, todayTradeCount: 0, remainingTrades: 2, plannedRisk: null, activeAlert: null, eventsToday: [] },
+    journalCount: 0, today: { trades: 0, wins: 0, losses: 0, realizedPnl: 0 }, note: '',
+    observer: { ...identity, observedAt: live(10) },
+    authority: { epoch: 'previous-boot', revision: 40, committedAt: live(10) } };
+  // A screen still shows revision 41 from before the restart, which was never saved.
+  const screen = { epoch: 'previous-boot', revision: 41, committedAt: live(11) };
+  const runtime = buildRuntime({ readTradingCheckpoint: async () => saved, writeTradingCheckpoint: async () => 'SAVED' });
+  const served = await runtime.getTradingState();
+  assert.notEqual(served.authority.epoch, 'previous-boot', 'new epoch before any new observation');
+  assert.equal(served.authority.revision, 40, 'revisions keep counting from the checkpoint');
+  assert.equal(authority.acceptsAuthority(screen, served.authority), true, 'the open screen accepts the recovered state');
+  const again = await runtime.getTradingState();
+  assert.deepEqual(again.authority, served.authority, 'stable between reads');
+  const next = await runtime.ingestTradingObservation({ connection: 'OBSERVING', observedAt: live(12), observer: { ...identity, currentPrice: 27090 } }, { durableTrades: false });
+  assert.equal(next.authority.epoch, served.authority.epoch);
+  assert.equal(next.authority.revision, 41);
 });
 
 test('startup: a reader and an ingest both wait for the checkpoint, so an older cached copy is never built on', async () => {

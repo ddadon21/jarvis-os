@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as lock from '../lib/finance-lock.ts';
 import { weekByDay, nyDateKey } from '../lib/trading-week.ts';
+import { createUnlockGuard, phaseWhenHidden } from '../lib/finance-lock-flow.ts';
+import { cloudAccessGranted } from '../lib/trading-cloud-access.ts';
 
 test('finance passcode is stored only as a salted hash and checked in constant time', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'jarvis-finance-lock-'));
@@ -65,11 +67,38 @@ test('a week with no calendar entries and no observed closes shows an unknown to
   assert.ok(week.days.every((d) => d.pnl === null));
 });
 
-test('review fixes are in place: rejected frames, hidden unlock, verified calendar access', () => {
-  const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
-  const route = read('../app/api/trading/observe-frame/route.ts');
-  assert.doesNotMatch(route, /accepted: true/, 'observe-frame never claims a rejected reading was accepted');
-  assert.match(read('../app/finance-lock.tsx'), /document\.hidden \|\| hiddenDuringCheck\.current/);
-  assert.match(read('../app/trading-account-manager.tsx'), /calendarLocked = !\(user && cloudReady && workspaceId\)/);
-  assert.doesNotMatch(read('../app/api/trading/state/route.ts'), /\.\.\.state,/, 'internal fingerprint not exposed');
+test('Finances: a passcode accepted after the page was hidden mid-check stays locked', () => {
+  const guard = createUnlockGuard();
+  guard.begin();
+  assert.equal(guard.accepted(false), 'OPEN', 'visible throughout: opens');
+  guard.begin();
+  guard.hidden();
+  assert.equal(guard.accepted(false), 'LOCKED', 'hidden during the check, visible again on reply: stays locked');
+  guard.begin();
+  assert.equal(guard.accepted(true), 'LOCKED', 'hidden when the reply arrives: stays locked');
+  guard.begin();
+  assert.equal(guard.accepted(false), 'OPEN', 'a new check starts clean');
+  assert.equal(phaseWhenHidden('OPEN'), 'LOCKED');
+  assert.equal(phaseWhenHidden('SET'), 'SET');
+  assert.equal(phaseWhenHidden('UNAVAILABLE'), 'UNAVAILABLE');
+});
+
+test('trading calendar: access belongs to the user it was granted to, through sign-in, account switch and denial', () => {
+  const grant = (userId, grantedTo, workspaceId, ready) => cloudAccessGranted({ userId, grantedTo, workspaceId, ready });
+  assert.equal(grant(null, null, null, false), false, 'signed out');
+  assert.equal(grant('a', null, null, false), false, 'signed in, access not yet checked');
+  assert.equal(grant('a', 'a', 'ws-a', false), false, 'access granted, snapshot still loading');
+  assert.equal(grant('a', 'a', 'ws-a', true), true, 'user A with verified access');
+  // Direct switch from A to B: A's workspace and ready flag are still in memory for a moment.
+  assert.equal(grant('b', 'a', 'ws-a', true), false, 'user B never sees user A\'s calendar during the switch');
+  // B is denied workspace access: the grant is never moved to B.
+  assert.equal(grant('b', null, null, false), false, 'user B without workspace access');
+  assert.equal(grant('b', 'b', 'ws-b', true), true, 'user B after their own check');
+});
+
+test('the trading calendar and cloud sync use the per-user access rule', () => {
+  const source = readFileSync(new URL('../app/trading-account-manager.tsx', import.meta.url), 'utf8');
+  assert.match(source, /const calendarLocked = !cloudAccess;/);
+  assert.doesNotMatch(source, /cloudReady && workspaceId|!cloudReady \|\| !workspaceId/, 'no gate bypasses the per-user rule');
+  assert.match(source, /setCloudGrantedTo\(currentUserId\)/);
 });

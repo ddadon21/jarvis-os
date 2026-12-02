@@ -217,18 +217,19 @@ const authorityHealth = globalThis as typeof globalThis & {
     checkpointLoaded: boolean;
     /** One shared startup read of the checkpoint; every reader awaits it (no startup race). */
     checkpointLoad?: Promise<TradingRuntimeState | null>;
-    /** Commits whose durable checkpoint write failed (published anyway, flagged). */
+    /** Commits withheld because their durable checkpoint could not be saved. */
     checkpointFailures?: number;
     lastCheckpointFailureAt?: string | null;
-    /** Epoch of this server process; set on its first commit (see writeState). */
+    /** Epoch of this server process; set when the checkpoint is loaded at startup. */
     bootEpoch?: string;
   };
 };
 const health = authorityHealth.__jarvisTradingAuthorityHealth ?? {
-  rejected: { STALE: 0, DUPLICATE: 0, FUTURE: 0 },
+  rejected: { STALE: 0, DUPLICATE: 0, FUTURE: 0, NOT_DURABLE: 0 },
   lastRejection: null,
   checkpointLoaded: false,
 };
+health.rejected.NOT_DURABLE ??= 0;
 health.checkpointFailures ??= 0;
 health.lastCheckpointFailureAt ??= null;
 authorityHealth.__jarvisTradingAuthorityHealth = health;
@@ -260,7 +261,17 @@ async function readState(): Promise<TradingRuntimeState | null> {
       health.checkpointLoaded = true;
       const current = (fallbackStore.get(STATE_KEY) as TradingRuntimeState | undefined) ?? null;
       const best = mostAuthoritative(cached, current, disk);
-      if (best && best === disk) fallbackStore.set(STATE_KEY, disk);
+      // This process publishes under its own epoch from its first read, not its first
+      // commit: a client still showing a revision from before the restart switches to
+      // the recovered state at once (new epoch, newer commit time) instead of holding
+      // on to it until the next observation is accepted.
+      const now = new Date().toISOString();
+      health.bootEpoch ??= newEpoch(Date.parse(now) || Date.now());
+      if (best?.authority) {
+        fallbackStore.set(STATE_KEY, { ...best, authority: { epoch: health.bootEpoch, revision: best.authority.revision, committedAt: now } });
+      } else if (best && best === disk) {
+        fallbackStore.set(STATE_KEY, disk);
+      }
     }
   }
   const memory = (fallbackStore.get(STATE_KEY) as TradingRuntimeState | undefined) ?? null;
@@ -283,10 +294,11 @@ async function storeState(state: TradingRuntimeState) {
 }
 
 /**
- * Commit a new authoritative state: stamp the next revision, keep it in memory and
- * write the durable checkpoint, so the revision keeps increasing across restarts.
+ * Commit a new authoritative state: stamp the next revision, save the durable checkpoint,
+ * then publish. Returns null, publishing nothing, when the checkpoint cannot be saved
+ * (after one retry): a revision that a restart would lose is never shown to any client.
  */
-async function writeState(state: TradingRuntimeState, prior?: TradingRuntimeState | null): Promise<TradingRuntimeState> {
+async function writeState(state: TradingRuntimeState, prior?: TradingRuntimeState | null): Promise<TradingRuntimeState | null> {
   const now = new Date().toISOString();
   const next = nextAuthority(prior?.authority ?? state.authority, now);
   // Each server process publishes under its own epoch while the revision keeps counting.
@@ -295,12 +307,14 @@ async function writeState(state: TradingRuntimeState, prior?: TradingRuntimeStat
   // accept the recovered state instead of rejecting it until the revision catches up.
   health.bootEpoch ??= newEpoch(Date.parse(now) || Date.now());
   const committed = { ...state, authority: { ...next, epoch: health.bootEpoch } };
-  // Durable first, then publish: a revision is only published after its checkpoint is
-  // saved, or with the failure recorded in authority health for monitoring.
-  const saved = await writeTradingCheckpoint(committed);
+  // Durable first, then publish. NOT_CONFIGURED (no durable path on this host, e.g. tests
+  // or a hosted preview) publishes as before; FAILED publishes nothing.
+  let saved = await writeTradingCheckpoint(committed);
+  if (saved === "FAILED") saved = await writeTradingCheckpoint(committed);
   if (saved === "FAILED") {
     health.checkpointFailures = (health.checkpointFailures ?? 0) + 1;
     health.lastCheckpointFailureAt = now;
+    return null;
   }
   await storeState(committed);
   return committed;
@@ -325,7 +339,9 @@ async function ensureTradingState(): Promise<TradingRuntimeState> {
     stage: "PASS CURRENT ACCOUNT",
     trades: [],
   }, null);
-  return writeState(initial, null);
+  // An empty starting state carries no evidence, so if it cannot be saved it is served
+  // unpublished; it is created again (and saved) on the next commit.
+  return (await writeState(initial, null)) ?? { ...initial, authority: nextAuthority(null, new Date().toISOString(), health.bootEpoch) };
 }
 
 /**
@@ -381,6 +397,13 @@ async function applyTradingObservation(
   const checkpoint = built.observer;
   // Every accepted observation is committed with the next revision and checkpointed.
   const next = await writeState({ ...built, lastObservationFingerprint: fingerprint }, previous);
+  if (!next) {
+    // Nothing was published: every screen keeps the last saved state, its evidence ages
+    // into STALE, and the Observer's next frame repeats the transition against it.
+    health.rejected.NOT_DURABLE += 1;
+    health.lastRejection = { reason: "NOT_DURABLE", observedAt: input.observedAt ?? null, at: new Date().toISOString() };
+    return { ...previous, rejectedObservation: "NOT_DURABLE" };
+  }
   try {
     await persistTradingTransition(previous, next, { trades: options.durableTrades !== false });
   } catch (error) {

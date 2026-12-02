@@ -71,7 +71,11 @@ export function mostAuthoritative<T extends { authority?: TradingAuthority }>(..
   return best;
 }
 
-export type ObservationRejection = "STALE" | "DUPLICATE" | "FUTURE";
+/**
+ * Why an observation changed nothing. NOT_DURABLE: the reading was valid, but its
+ * checkpoint could not be saved, so it was not published (a restart would lose it).
+ */
+export type ObservationRejection = "STALE" | "DUPLICATE" | "FUTURE" | "NOT_DURABLE";
 
 /** How far ahead of the server clock an observation may claim to be (clock skew allowance). */
 export const FUTURE_TOLERANCE_MS = 120_000;

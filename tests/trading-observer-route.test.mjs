@@ -19,8 +19,9 @@ const routeCode = ts.transpileModule(readFileSync(new URL('../app/api/trading/ob
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function harness({ generate, cacheFails = false } = {}) {
+function harness({ generate, cacheFails = false, reject = null } = {}) {
   const data = new Map();
+  let rejectWith = reject;
   const jobs = [];
   const observations = [];
   const id = crypto.randomUUID();
@@ -48,6 +49,8 @@ function harness({ generate, cacheFails = false } = {}) {
       getTradingState: async () => state,
       ingestTradingObservation: async (input) => {
         observations.push(input);
+        // The runtime turned the reading down: it returns the unchanged state with the reason.
+        if (rejectWith) return { ...state, rejectedObservation: rejectWith };
         state = { ...state, account: { connection: input.connection, lastObservedAt: input.observedAt }, observer: input.observer };
         return state;
       },
@@ -64,7 +67,7 @@ function harness({ generate, cacheFails = false } = {}) {
       body: JSON.stringify({ imageBase64: 'test', semanticText: text, capturedAt: later(seconds), observerVersion: '0.4.15' }),
     }));
   }
-  return { post, jobs, observations, data, state: () => state };
+  return { post, jobs, observations, data, state: () => state, rejectFrom: (reason) => { rejectWith = reason; } };
 }
 
 test('partial reads return before vision starts; another upload updates during slow vision', async () => {
@@ -168,4 +171,32 @@ test('cached enrichment rejects another symbol, side, phase, size, entry, and ex
   assert.equal(vision.enrichLocalFromVision(partial, result, later(-1)).targetPrice, null);
   assert.equal(vision.usableVision(result, later(46)), null);
   assert.equal(vision.usableVision({ ...result, frame: draft({ confidence: .4 }) }, later(1)), null);
+});
+
+test('a reading the runtime rejects is reported as rejected on every write path, never accepted', async () => {
+  const id = 'obs-test:position';
+  const paths = [
+    ['screen-fused', local()],
+    ['local-ocr', 'JARVIS_OCR_EXECUTION|STATUS=FLAT\nNo open positions'],
+  ];
+  for (const reason of ['STALE', 'NOT_DURABLE']) {
+    for (const [source, text] of paths) {
+      const h = harness({ reject: reason });
+      const response = await (await h.post(text, 1)).json();
+      assert.equal(response.source, source);
+      assert.equal(h.observations.length, 1, 'the reading reached the runtime');
+      assert.equal(response.accepted, false, `${source} ${reason}`);
+      assert.equal(response.rejected, reason);
+    }
+    // Paired desktop closure path: the open is accepted, then the closure is rejected.
+    const h = harness();
+    await h.post(`JARVIS_OCR_EXECUTION|STATUS=OPEN|SYMBOL=MNQ|SIDE=LONG|QTY=1|ENTRY=25000|CURRENT=25005|STOP=24990|TARGET=25020|POSITION_ID=${id}|POSITION_OPENED_AT=${at}`, 1);
+    assert.equal(h.state().observer.positionId, id);
+    h.rejectFrom(reason);
+    const closure = await (await h.post(`JARVIS_POSITION_CLOSURE|POSITION_ID=${id}|AT=${later(2)}|EVIDENCE=POSITIONS_EMPTY`, 3)).json();
+    assert.equal(closure.source, 'desktop-closure');
+    assert.equal(closure.accepted, false, `desktop-closure ${reason}`);
+    assert.equal(closure.rejected, reason);
+    assert.equal(h.state().observer.status, 'OPEN', 'the confirmed position is retained');
+  }
 });
