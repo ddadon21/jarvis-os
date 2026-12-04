@@ -1,6 +1,6 @@
 # Release record: web release 2 (candidate): Stage 04 independent-review fixes
 
-**Status:** CANDIDATE, needs founder approval and Codex re-review. **Base:** production release 1 (`9cc9d64`).
+**Status:** APPROVED by the founder 2026-12-02 at release commit `1e3d61a` (Codex re-review of `1e3d61a` not performed before approval; the founder accepted that). Release 1 verified on GitHub: production `9cc9d64`, tag `release/web-2026.12.02-1`. **RELEASED** 2026-12-02: production branch at `1e3d61a` and tag `release/web-2026.12.02-2` verified on GitHub; founder verified on the PC: passcode lock, relock on hide, calendar only with JARVIS Cloud, `authorityHealth.checkpointFailures: 0`. **Base:** production release 1 (`9cc9d64`).
 **Proposed tag:** `release/web-2026.12.02-2`. **Branch:** `repair/stage04-review-fixes`.
 **Commits:** `bef8856` (first fixes), `f010411` (re-review fixes), then a merge of `docs/hjv-master-vision`, so the release carries the approved SOP-003 v1.1 and these records. The release commit is the branch head named in the approval.
 **Creator:** engineering session (Claude). **Reviewer:** Codex (independent). **Approver:** founder.

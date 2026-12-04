@@ -36,6 +36,7 @@ Latest completed verification: **291 C#**, **151 Node**, and **5 isolated Postgr
 2. Open Finances. If it asks for a passcode, `6465c2f` or later is running.
 
 **Live evidence 2026-12-02 (founder's `/api/trading/state`, GC/MGC order preparation, Observer 1.1.21):** Stage 04 server confirmed running (`authority` revision 533). Defects found, to become permanent regression tests in the next repair stage:
+- **Repair status (2026-12-02):** D2–D4 and the financial consequence of D1 fixed server-side in candidate release 3 (`repair/observer-live-defects` `177ee94`, record `docs/releases/2026-12-02-web-release3.md`); D1 root cause (C# reader) and D5 need the PC. D6 fixed in release 2.
 - **D1 Symbol misread (GC vs MGC).** Diagnostics: `wrongSymbolRate` 0.77 over 53 title-comparable reads; reads split between GC and MGC. A micro contract read as the full contract multiplies dollar risk by 10.
 - **D2 Chart risk ignored.** The chart chip read `riskUsd` 524 (≈ 12.5 pts × $10 × 4 MGC), but guardrails used the estimate of $5,000 (GC $100/pt) and raised a false RISK LIMIT. When the chart chip and the estimate disagree, the chart value (or "unknown") must win and the mismatch must be flagged.
 - **D3 Alerts on a draft ticket.** Six RISK LIMIT warnings in two minutes ($1,640–$10,160, LONG/SHORT flipping) while the order was only being prepared. Alerts should wait for a working order or a stable draft.
