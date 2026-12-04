@@ -35,8 +35,7 @@ function buildRuntime(riskTargetDollars = 500) {
 
 const base = Date.now() - 300_000;
 const at = (secs) => new Date(base + secs * 1000).toISOString();
-// Founder decision (release 3): risk is ALWAYS calculated (entry to stop x point value x
-// contracts); the chart chip is only a symbol check. Recorded: symbol read as GC, 4 contracts, buy stop 3649.5, stop 3637, chart risk chip $524.
+// Recorded: symbol read as GC, 4 contracts, buy stop 3649.5, stop 3637, chart risk chip $524.
 const recorded = { status: 'UNKNOWN', intentState: 'PREPARING', symbol: 'GC', side: 'LONG', quantity: 4, orderType: 'STOP', entryPrice: 3649.5, stopPrice: 3637, riskUsd: 524, confidence: 0.9, evidence: [] };
 const pv = (s) => session.pointValue(s);
 
@@ -61,15 +60,17 @@ test('symbol check: a chip far off the calculation points to the micro/mini sibl
   assert.equal(risk.reconcileRisk({ ...recorded, chartRisk: 2000, estimatedRisk: 5000, pointValueOf: pv }).mismatch.likelySymbol, null, 'no sibling fits: flag without guessing');
 });
 
-test('D1/D2 recorded GC draft: risk is the calculation; the chip only raises SYMBOL CHECK', async () => {
+test('D1/D2 recorded GC draft: the conflicting micro evidence leaves risk and reward unverified', async () => {
   const runtime = buildRuntime(1000);
-  await send(runtime, 0, recorded);
+  const first = await send(runtime, 0, recorded);
+  assert.equal(first.guardrails.activeAlert, null, 'a new draft does not raise an active warning');
   const s = await send(runtime, 11, recorded);
-  assert.equal(s.guardrails.plannedRisk, 5000, '12.5 pts x $100 x 4 for the symbol as read');
-  assert.equal(s.guardrails.plannedRiskSource, 'ESTIMATED');
+  assert.equal(s.guardrails.plannedRisk, null);
+  assert.equal(s.guardrails.plannedRiskSource, null);
+  assert.equal(s.guardrails.financials.initialRisk, null);
   assert.equal(s.guardrails.riskMismatch.likelySymbol, 'MGC');
-  assert.equal(s.guardrails.activeAlert?.rule, 'RISK_LIMIT', 'the chip never suppresses a warning');
-  assert.match(s.guardrails.activeAlert.message, /chart suggests MGC/);
+  assert.equal(s.guardrails.activeAlert?.rule, 'INSTRUMENT_UNVERIFIED');
+  assert.match(s.guardrails.activeAlert.message, /Verify the contract/);
 });
 
 test('correctly read MGC: risk $500 by calculation, chip agrees, no symbol check, no warning at $1,000', async () => {
@@ -81,11 +82,32 @@ test('correctly read MGC: risk $500 by calculation, chip agrees, no symbol check
   assert.equal(s.guardrails.activeAlert, null);
 });
 
-test('a chip can never lower the risk: GC working order with a $524 chip warns on $5,000', async () => {
+test('a working order with unresolved identity warns immediately without pricing either contract', async () => {
   const runtime = buildRuntime(1000);
   const s = await send(runtime, 0, { ...recorded, status: 'PENDING', intentState: 'ORDER_WORKING' });
+  assert.equal(s.observer.symbol, 'GC', 'raw observation is preserved');
+  assert.equal(s.guardrails.plannedRisk, null);
+  assert.equal(s.guardrails.activeAlert?.rule, 'INSTRUMENT_UNVERIFIED');
+});
+
+test('a chip without plausible alternate instrument evidence cannot lower a confirmed risk warning', async () => {
+  const s = await send(buildRuntime(1000), 0, { ...recorded, riskUsd: 2000, status: 'PENDING', intentState: 'ORDER_WORKING' });
   assert.equal(s.guardrails.plannedRisk, 5000);
   assert.equal(s.guardrails.activeAlert?.rule, 'RISK_LIMIT');
+});
+
+test('a missed chip on the same ticket cannot resolve an instrument conflict', async () => {
+  const runtime = buildRuntime(1000);
+  const pending = { ...recorded, status: 'PENDING', intentState: 'ORDER_WORKING' };
+  await send(runtime, 0, pending);
+  const { riskUsd: _none, ...chipless } = pending;
+  const unresolved = await send(runtime, 5, chipless);
+  assert.equal(unresolved.guardrails.riskMismatch, null, 'old chart amount is not reused');
+  assert.equal(unresolved.guardrails.plannedRisk, null);
+  const resolved = await send(runtime, 10, { ...pending, riskUsd: 5010 });
+  assert.equal(resolved.guardrails.instrumentUnverified, false);
+  assert.equal(resolved.guardrails.plannedRisk, 5000);
+  assert.equal(resolved.guardrails.activeAlert?.rule, 'RISK_LIMIT');
 });
 
 test('D3: a ticket being edited raises no warning; one held 10 s over 2+ readings raises one', async () => {

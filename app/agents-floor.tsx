@@ -75,6 +75,7 @@ type TradingSnapshot = {
     todayTradeCount: number;
     remainingTrades: number;
     plannedRisk: number | null;
+    instrumentUnverified?: boolean;
     activeAlert: { id: string; severity: "WARNING" | "VIOLATION"; title: string; message: string } | null;
   };
   journalCount: number;
@@ -1080,7 +1081,7 @@ function TradingSessionScreen({ state, earned }: { state: TradingSnapshot | null
       {guard ? (
         <div className={styles.guardRow}>
           <span>RULE · {guard.todayTradeCount}/{guard.rules.maxTradesPerDay} TRADES USED</span>
-          <span>RISK {plannedRisk == null ? "—" : "$" + Math.round(plannedRisk)} / ${guard.rules.riskTargetDollars}</span>
+          <span>RISK {readingCurrent && guard.instrumentUnverified ? "UNVERIFIED" : plannedRisk == null ? "—" : "$" + Math.round(plannedRisk)} / ${guard.rules.riskTargetDollars}</span>
         </div>
       ) : null}
       <label className={styles.screenLabel}>RECENT TRADES</label>

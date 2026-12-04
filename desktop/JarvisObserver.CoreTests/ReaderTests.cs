@@ -306,6 +306,33 @@ internal static class ReaderTests
             Check("split screen: left-pane order with pointer elsewhere", l.GetValueOrDefault("SYMBOL") == "NQ" && l.GetValueOrDefault("QTY") == "2", Dump(l));
         }
 
+        // ---- The ticket and the selected entry may differ from the chart header ----
+        foreach (var (full, micro) in new[] { (Mandatory[6], Mandatory[7]), (Mandatory[0], Mandatory[1]) })
+        {
+            var draft = Chart(full);
+            draft.Add(new("Change order quantity", 590, 510, 160, 14));
+            draft.Add(new($"Add order on {micro.Root}Z2026 at {P(micro.Price)}", 590, 550, 270, 14));
+            var prepared = Read(draft, (600, 510), title: full.Root);
+            Check($"dated draft ticket outranks {full.Root} chart/title", prepared.GetValueOrDefault("SYMBOL") == micro.Root, Dump(prepared));
+
+            var working = Chart(full);
+            working.Add(new($"Sell 4 {full.Root}Z2026 @ {P(full.Price - 10 * full.Tick)} stop", 440, 620, 320, 14));
+            working.Add(new($"Sell 4 {full.Root}Z2026 @ {P(full.Price + 10 * full.Tick)} limit", 440, 710, 320, 14));
+            working.Add(new($"Buy 4 {micro.Root}Z2026 @ {P(micro.Price)} limit", 440, 850, 320, 14));
+            var selected = Read(working, (630, 850), title: full.Root);
+            Check($"selected working entry owns its contract over the first {full.Root} order", selected.GetValueOrDefault("SYMBOL") == micro.Root &&
+                selected.GetValueOrDefault("SIDE") == "LONG" && selected.GetValueOrDefault("STATUS") == "PENDING", Dump(selected));
+            Check($"{full.Root} protective orders are not borrowed by the {micro.Root} entry",
+                selected.GetValueOrDefault("STOP") == "" && selected.GetValueOrDefault("TARGET") == "", Dump(selected));
+
+            var position = Chart(full);
+            position.Add(new($"+4 +15.00 USD {micro.Root}Z2026", 1280, 460, 210, 14));
+            position.Add(new(P(micro.Price), 1510, 460, 78, 14));
+            var open = Read(position, (1350, 460), title: full.Root);
+            Check($"the live position row outranks {full.Root} chart/title", open.GetValueOrDefault("STATUS") == "OPEN" &&
+                open.GetValueOrDefault("SYMBOL") == micro.Root && open.GetValueOrDefault("CONTRACT") == $"{micro.Root}Z2026", Dump(open));
+        }
+
         // ---- Window title: fallback when the pane header is not readable, never over a pane header ----
         {
             var rows = new List<OcrRow>

@@ -1,7 +1,7 @@
 /** 1-minute OHLCV bar. `t` is the bar OPEN time in epoch milliseconds (UTC). */
 export type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 
-/** A journaled trade used as a training label (from trading_trades). */
+/** A research label. Persisted Observer labels carry their independent review provenance. */
 export type LabeledTrade = {
   id: string;
   symbol: string;
@@ -14,6 +14,7 @@ export type LabeledTrade = {
   initialStop: number | null;
   initialTarget: number | null;
   realizedPnl: number | null;
+  review?: { id: string; asOf: string; disposition: "VALIDATED" | "TRADER_CORRECTION" };
 };
 
 export type Side = "LONG" | "SHORT";

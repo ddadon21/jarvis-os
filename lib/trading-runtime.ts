@@ -2,7 +2,7 @@ import { getCache } from "./runtime-cache";
 import { appendRuntimeEvent, createRuntimeEvent } from "./jarvis-runtime";
 import { notifySoon } from "./notify";
 import {
-  confirmPositionSize, contractQuantity, estimatePnl, executionPrice, latestObservedMetric, pointValue, positionFinancials, sessionDay,
+  confirmPositionSize, contractQuantity, estimatePnl, executionInstrument, executionPrice, latestObservedMetric, pointValue, positionFinancials, sessionDay,
   type ExecutionTarget, type ObservationSource, type ObservedMetric, type SizeCandidate,
 } from "./trading-session";
 import { cachedTradingRules, getTradingRules } from "./trading-rules";
@@ -24,7 +24,7 @@ export type TradingRuleSeverity = "WARNING" | "VIOLATION";
 
 export type TradingRuleAlert = {
   id: string;
-  rule: "TRADE_COUNT" | "RISK_LIMIT";
+  rule: "TRADE_COUNT" | "RISK_LIMIT" | "INSTRUMENT_UNVERIFIED";
   severity: TradingRuleSeverity;
   title: string;
   message: string;
@@ -43,12 +43,15 @@ export type TradingGuardrailState = {
   todayTradeCount: number;
   remainingTrades: number;
   plannedRisk: number | null;
-  /** Dollars to target; chart chip when shown, else contracts x target distance x point value. */
+  /** Calculated dollars to target for an established instrument. */
   plannedReward?: number | null;
   /** CHART: read from TradingView's bracket chips. ESTIMATED: computed from prices and point value. */
   plannedRiskSource?: "CHART" | "ESTIMATED" | null;
-  /** Chart risk chip and estimate disagree (the chart value is used); may mean the symbol was misread. */
+  /** A fresh chart chip disagrees with the calculation. It is retained as diagnostic evidence. */
   riskMismatch?: RiskMismatch | null;
+  instrumentUnverified?: boolean;
+  /** Retains unresolved identity for the same ticket without retaining an old chip value. */
+  unverifiedTicketKey?: string | null;
   /** The draft ticket being prepared and since when it has held still (risk alerts wait for it). */
   draft?: DraftTrack | null;
   financials?: ReturnType<typeof positionFinancials>;
@@ -884,7 +887,7 @@ function buildGuardrails(
   const activeStops = observer.protectiveOrders?.filter((order) => order.role === "STOP" && order.status === "VISIBLE") ?? [];
   const splitProtection = activeStops.length > 1 || (activeStops.length === 1 && activeStops[0].quantity != null
     && activeStops[0].quantity !== observer.quantity);
-  const financials = positionFinancials({
+  const financialInput = {
     ...observer,
     marketPrice: observer.currentPriceAt ? observer.currentPrice : null,
     stopPrice: splitProtection ? null : observer.stopPrice,
@@ -894,26 +897,28 @@ function buildGuardrails(
         ? [{ price: observer.initialTarget, quantity: observer.initialQuantity }] : null)
       : targets,
     targets,
-  }, rules.pointValues);
+  };
+  const calculated = positionFinancials(financialInput, rules.pointValues);
   // One definition of a working order, shared with the PENDING_ORDER phase.
   const working = observer.status === "PENDING" || observer.intentState === "ORDER_WORKING";
   const preparing = observer.intentState === "PREPARING" || working;
-  // Risk is ALWAYS calculated: |entry - stop| x dollars per point x contracts (founder
-  // decision, release 3). The chart's risk chip never changes the risk or a warning. It is
-  // only a check: when a chip read in this same reading is far off the calculation, the
-  // screen shows SYMBOL CHECK (e.g. GC read, chip fits MGC). An open position uses its
-  // initial risk.
-  const chipCheck = observer.status === "OPEN" ? null : reconcileRisk({
+  // The chart chip can flag unresolved identity. It cannot set a risk amount or select the instrument.
+  const chartRisk = preparing && observer.status !== "OPEN" && chipUsable(observer, observedAt) ? observer.riskUsd : null;
+  const chipCheck = chartRisk == null ? null : reconcileRisk({
     symbol: observer.symbol, quantity: observer.quantity, entryPrice: observer.entryPrice, stopPrice: observer.stopPrice,
-    chartRisk: chipUsable(observer, observedAt) ? observer.riskUsd : null, estimatedRisk: financials.initialRisk,
+    chartRisk, estimatedRisk: calculated.initialRisk,
     pointValueOf: (symbol) => pointValue(symbol, rules.pointValues),
   });
+  const ticketKey = preparing ? draftKey(observer) : null;
+  const instrumentUnverified = ticketKey != null && (!executionInstrument(observer.symbol) || !!chipCheck?.mismatch?.likelySymbol
+    || (previous?.unverifiedTicketKey === ticketKey && !(chipCheck?.source === "CHART" && !chipCheck.mismatch && calculated.initialRisk != null)));
+  const financials = instrumentUnverified ? positionFinancials({ ...financialInput, symbol: null }) : calculated;
   const plannedRisk = financials.initialRisk;
   const plannedRiskSource = plannedRisk == null ? null : "ESTIMATED" as const;
-  const evidence = { mismatch: chipCheck?.mismatch ?? null };
   const plannedReward = financials.combinedTargetReward;
   // The timer runs on the observer's own reading time, so a re-sent old reading adds nothing.
-  const draft = preparing && !working ? trackDraft(previous?.draft, draftKey(observer), observer.observedAt) : null;
+  const draft = preparing && !working ? trackDraft(previous?.draft, ticketKey, observer.observedAt) : null;
+  const alertReady = preparing && riskAlertReady({ working, draft, readAt: observer.observedAt, at: observedAt });
   let activeAlert: TradingRuleAlert | null = null;
 
   if (preparing && todayTradeCount >= maxTradesPerDay && readingFresh(observer.observedAt, observedAt)) {
@@ -929,15 +934,26 @@ function buildGuardrails(
       tradeNumber: todayTradeCount + 1,
       plannedRisk,
     };
-  } else if (preparing && plannedRisk != null && plannedRisk > riskTargetDollars
-    // D3: a ticket still being edited is not an order; wait for it to hold still or be placed.
-    && riskAlertReady({ working, draft, readAt: observer.observedAt, at: observedAt })) {
+  } else if (alertReady && instrumentUnverified) {
+    activeAlert = {
+      id: `${sessionDay(observedAt)}:INSTRUMENT_UNVERIFIED:${ticketKey}`,
+      rule: "INSTRUMENT_UNVERIFIED",
+      severity: "WARNING",
+      title: "RISK UNVERIFIED",
+      message: "Verify the contract on the trading platform. Planned risk is unavailable until the instrument is confirmed.",
+      observedAt,
+      symbol: observer.symbol,
+      side: observer.side,
+      tradeNumber: todayTradeCount + 1,
+      plannedRisk: null,
+    };
+  } else if (alertReady && plannedRisk != null && plannedRisk > riskTargetDollars) {
     activeAlert = {
       id: `${sessionDay(observedAt)}:RISK_LIMIT:${Math.round(plannedRisk)}`,
       rule: "RISK_LIMIT",
       severity: "WARNING",
       title: "RISK LIMIT",
-      message: `Planned risk is about ${Math.round(plannedRisk)} (entry to stop x contracts x ${observer.symbol ?? "the symbol"} point value${evidence.mismatch?.likelySymbol ? `; the chart suggests ${evidence.mismatch.likelySymbol}, check the symbol` : ""}). Your current risk target is ${riskTargetDollars}.`,
+      message: `Planned risk is about ${Math.round(plannedRisk)} (entry to stop x contracts x ${observer.symbol ?? "the symbol"} point value). Your current risk target is ${riskTargetDollars}.`,
       observedAt,
       symbol: observer.symbol,
       side: observer.side,
@@ -957,7 +973,9 @@ function buildGuardrails(
     plannedRisk,
     plannedReward,
     plannedRiskSource,
-    riskMismatch: evidence.mismatch,
+    riskMismatch: chipCheck?.mismatch ?? null,
+    instrumentUnverified,
+    unverifiedTicketKey: instrumentUnverified ? ticketKey : null,
     draft,
     financials,
     activeAlert,

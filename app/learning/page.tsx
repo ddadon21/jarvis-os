@@ -66,7 +66,7 @@ export default function LearningLab() {
 
   async function run() {
     setBusy("run");
-    setNotice("Training on your journaled entries… this can take a minute.");
+    setNotice("Checking reviewed trade evidence for training…");
     try {
       const response = await fetch("/api/learning/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       const body = await response.json();
@@ -126,7 +126,7 @@ export default function LearningLab() {
         <article className={styles.card}>
           <h2>1 · Your entries</h2>
           <strong className={styles.big}>{trades?.total ?? 0}</strong>
-          <small>journaled trades · {trades?.withPrepTime ?? 0} with prep time · {trades?.withInitialStop ?? 0} with an initial stop</small>
+          <small>reviewed closed trades · {trades?.withPrepTime ?? 0} with prep time · {trades?.withInitialStop ?? 0} with an initial stop</small>
           <div className={styles.progress}><i style={{ width: Math.min(100, ((trades?.total ?? 0) / FIRST_CANDIDATE) * 100) + "%" }} /></div>
           <small>{FIRST_CANDIDATE} entries unlock the first candidate. More entries → more trustworthy rules.</small>
         </article>

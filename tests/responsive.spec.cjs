@@ -17,70 +17,55 @@ const viewports = [
 
 test.beforeAll(() => mkdirSync("test-results/screenshots", { recursive: true }));
 
+const modes = [
+  { label: "TRADING", query: "trading" },
+  { label: "FINANCES", query: "finance" },
+  { label: "REAL ESTATE", query: "realestate" },
+  { label: "LIFE", query: "life" },
+  { label: "HOME", query: null },
+];
+
 for (const size of viewports) {
-  test(size.name + ": all domain navigation and layout", async ({ browser }) => {
+  test(size.name + ": all mode navigation and layout", async ({ browser }) => {
     const context = await browser.newContext({
       viewport: { width: size.width, height: size.height },
       deviceScaleFactor: size.width <= 480 ? 2 : 1,
       isMobile: size.width <= 480,
       hasTouch: size.width <= 900,
     });
-    const page = await context.newPage();
-    await page.goto("/work", { waitUntil: "domcontentloaded", timeout: 60000 });
-    const nav = page.getByRole("navigation", { name: "JARVIS domain navigation" });
-    await expect(nav).toBeVisible({ timeout: 30_000 });
-    await expect(nav.getByRole("button")).toHaveCount(4);
+    try {
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.addInitScript(() => localStorage.setItem("jarvis-voice-enabled-v1", "false"));
+      await page.goto("/home", { waitUntil: "domcontentloaded" });
+      const switcher = page.getByRole("button", { name: /^JARVIS(?: (?:TRADING|FINANCE|REAL ESTATE|LIFE))?$/ });
+      const menu = page.getByRole("menu");
+      const sceneNavigation = page.getByRole("navigation", { name: "Scenes" });
 
-    for (const domain of ["TRADING", "FINANCE", "REAL ESTATE", "LIFE"]) {
-      const button = nav.getByRole("button", { name: domain, exact: true });
-      await button.click();
-      await expect(button).toHaveAttribute("aria-current", "page");
-      const geometry = await page.evaluate(() => {
-        const root = document.documentElement;
-        const center = document.querySelector(".center-core");
-        const navigation = center?.querySelector(":scope > nav.domain-switcher");
-        const content = [...(center?.children || [])].find(el =>
-          el !== navigation && !el.matches(".command-label,.command-box"));
-        const navRect = navigation?.getBoundingClientRect();
-        const contentRect = content?.getBoundingClientRect();
-        const centerRect = center?.getBoundingClientRect();
-        const leftRect = document.querySelector(".left-column")?.getBoundingClientRect();
-        const rightRect = document.querySelector(".right-column")?.getBoundingClientRect();
-        return {
-          docWidth: Math.max(root.scrollWidth, document.body.scrollWidth),
-          windowWidth: window.innerWidth,
-          navAtTop: Boolean(navRect && contentRect && navRect.top <= contentRect.top && navRect.bottom <= contentRect.top + 3),
-          centerWithinViewport: Boolean(centerRect && centerRect.left >= -2 && centerRect.right <= window.innerWidth + 2),
-          columnsVerticallyOrdered: !centerRect || !leftRect || !rightRect ||
-            (centerRect.bottom <= leftRect.top + 3 && leftRect.bottom <= rightRect.top + 3),
-        };
-      });
-      expect(geometry.docWidth - geometry.windowWidth, domain + " causes horizontal overflow at " + size.width + ": " + JSON.stringify(geometry)).toBeLessThanOrEqual(4);
-      expect(geometry.navAtTop, domain + " navigation overlaps content: " + JSON.stringify(geometry)).toBe(true);
-      expect(geometry.centerWithinViewport, domain + " center exceeds viewport").toBe(true);
-      if (size.width <= 900) {
-        expect(geometry.columnsVerticallyOrdered, domain + " mobile columns overlap").toBe(true);
+      for (const mode of modes) {
+        await switcher.click();
+        await expect(menu.getByRole("menuitem")).toHaveCount(modes.length);
+        await menu.getByRole("menuitem", { name: mode.label, exact: true }).click();
+        await expect(menu).toBeHidden();
+        await expect(page).toHaveURL(mode.query ? `/home?mode=${mode.query}` : "/home");
+        if (mode.query === "finance") {
+          await expect(sceneNavigation.or(page.getByLabel("Finance passcode", { exact: true }))).toBeVisible();
+        } else if (mode.query) {
+          await expect(sceneNavigation).toBeVisible();
+        } else {
+          await expect(sceneNavigation).toBeHidden();
+        }
+        if (mode.query === "realestate") {
+          await expect(sceneNavigation.getByRole("button", { name: "OVERVIEW", exact: true })).toHaveAttribute("aria-current", "true");
+          await page.screenshot({ path: `test-results/screenshots/${size.name}-real-estate.png` });
+        }
+        const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
+        expect(overflow, `${mode.label} causes horizontal overflow at ${size.width}px`).toBeLessThanOrEqual(4);
       }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
     }
-
-    await nav.getByRole("button", { name: "REAL ESTATE", exact: true }).click();
-    const realEstate = page.getByRole("region", { name: "Real estate fix and flip deals" });
-    await expect(realEstate.getByRole("heading", { name: /FIX & FLIP DEAL FINDER/ })).toBeVisible({ timeout: 30_000 });
-    // Parent global controls must not float across the Real Estate page.
-    const controlsGeometry = await page.evaluate(() => {
-      const controls = document.querySelector(".jarvis-global-controls:not(.ambient-controls)");
-      const preview = document.querySelector('[aria-label="Real estate fix and flip deals"]');
-      if (!controls || !preview) return { overlap: false };
-      const a = controls.getBoundingClientRect();
-      const b = preview.getBoundingClientRect();
-      return { overlap: a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top };
-    });
-    expect(controlsGeometry.overlap, "Global controls cover Real Estate page at " + size.width).toBe(false);
-    await page.locator(".jarvis-right-orb").scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
-    await page.evaluate(() => window.scrollTo(0, 0));
-
-    await page.screenshot({ path: "test-results/screenshots/" + size.name + "-real-estate.png", fullPage: true });
-    await context.close();
   });
 }

@@ -4,6 +4,7 @@ import { priceFamily } from "../trading-symbols";
 import type { Bar, LabeledTrade, Rule } from "./types.ts";
 import type { LearningReport } from "./pipeline.ts";
 import type { SignalPolicy } from "./evaluate.ts";
+import { reviewedTradeLabels, type ObserverReviewLabel } from "./reviewed-labels.ts";
 
 export type ModelStatus = "CANDIDATE" | "SHADOW" | "PROMOTED" | "REJECTED";
 
@@ -91,35 +92,26 @@ export async function barCoverage(families = ["NQ", "ES", "YM", "RTY", "GC", "CL
 export async function loadLabeledTrades(family?: string): Promise<LabeledTrade[]> {
   const ctx = await durableContext();
   if (!ctx) return [];
-  const out: LabeledTrade[] = [];
+  const snapshotAt = new Date().toISOString();
+  const reviews: ObserverReviewLabel[] = [];
   for (let page = 0; page < 50; page += 1) {
-    const { data, error } = await ctx.db.from("trading_trades")
-      .select("id,symbol,side,opened_at,prepared_at,closed_at,entry_price,exit_price,initial_stop,initial_target,realized_pnl")
+    const { data, error } = await ctx.db.from("trading_observer_reviews")
+      .select("trade_id,review_id,as_of,disposition,projection")
       .eq("workspace_id", ctx.workspaceId)
-      .order("opened_at", { ascending: true })
+      .lte("recorded_at", snapshotAt)
+      .order("trade_id")
+      .order("as_of", { ascending: false })
+      .order("recorded_at")
+      .order("review_id")
       .range(page * PAGE, page * PAGE + PAGE - 1);
-    if (error || !data?.length) break;
-    for (const row of data as Array<Record<string, unknown>>) {
-      const symbol = String(row.symbol);
-      if (family && priceFamily(symbol) !== family) continue;
-      const num = (v: unknown) => (v == null ? null : Number(v));
-      out.push({
-        id: String(row.id),
-        symbol,
-        side: row.side === "SHORT" ? "SHORT" : "LONG",
-        openedAt: String(row.opened_at),
-        preparedAt: row.prepared_at ? String(row.prepared_at) : null,
-        closedAt: row.closed_at ? String(row.closed_at) : null,
-        entryPrice: num(row.entry_price),
-        exitPrice: num(row.exit_price),
-        initialStop: num(row.initial_stop),
-        initialTarget: num(row.initial_target),
-        realizedPnl: num(row.realized_pnl),
-      });
+    // Stage 01 may be unapplied or a page unavailable. Never substitute raw or partial journal data.
+    if (error || !data) return [];
+    reviews.push(...data as ObserverReviewLabel[]);
+    if (data.length < PAGE) {
+      return reviewedTradeLabels(reviews).filter((trade) => !family || priceFamily(trade.symbol) === family);
     }
-    if (data.length < PAGE) break;
   }
-  return out;
+  return [];
 }
 
 export async function saveModelRun(family: string, report: LearningReport): Promise<string | null> {

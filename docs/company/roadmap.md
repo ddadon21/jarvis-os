@@ -11,19 +11,19 @@ Status words: **Done** (verified, with evidence) · **Running** (in daily use) �
 | # | Item | Status (2026-12-03) | Evidence / next step |
 |---|---|---|---|
 | 1.1 | Release 3: instrument identification and risk warnings | **Implemented** (`c2240e4`), stress-tested, waiting for the founder to install | Risk always calculated (entry–stop × point value × contracts); chart chip only raises SYMBOL CHECK; no warnings while a ticket is being edited; stale drafts show WAITING. Point-value table locked to CME specs by test (12 contracts); lifecycle stress test 120/120; "uncertain instrument → unverified" not built yet. Record: `docs/releases/2026-12-02-web-release3.md` |
-| 1.2 | Remaining observation and financial accuracy | **Partial** | Stage 02/03 regression suites exist. Open: GC/MGC reader root cause (C#, needs the PC's OCR snapshots), cloud vision key on the PC (D5) |
+| 1.2 | Remaining observation and financial accuracy | **In development** | The December 4 candidate prioritizes selected order/position evidence over chart context and marks unresolved ticket risk unverified. Regression coverage includes GC/MGC, NQ/MNQ, and unrelated protective orders. The original Windows OCR capture and cloud vision status are still needed. |
 | 1.3 | Desktop/mobile synchronization | **Implemented** (releases 1–2 installed) | Server authority, revisions, shared feed. Live validation pending (1.4) |
-| 1.4 | Live read-only validation | **Ready to start**: plan `../trading/live-validation.md`; Observer 1.2.0 built (291 tests, SHA-256 recorded: `../releases/2026-12-03-observer-1.2.0.md`) | Needs: release 3 + Observer 1.2.0 installed (founder approval), then 5 trading days |
+| 1.4 | Live read-only validation | **Blocked on Windows evidence and rollout**. Plan `../trading/live-validation.md`. | Confirm the current PC pair, qualify and approve the new exact pair, then observe at least five ordinary trading days and five actual trades. |
 | 1.5 | Reconcile historical trading data | **Not started** | Backup preserved (12,644 files); Stage 01 migration not applied; disputed records stay disputed |
 | 1.6 | Contextual evidence capture | **Partial** | Observer saves OCR snapshots/screenshots locally; no lifecycle linkage or annotation UI yet |
-| 1.7 | Observer release documentation | **Partial** | CI now records SHA-256 + source commit per build (`BUILD-INFO.txt`); first per-release install/rollback record: Observer 1.2.0 |
+| 1.7 | Observer release documentation | **In development** | The 1.2.0 CI and install record is retained. The changed reader uses 1.2.1 in its runtime and Windows metadata. Its exact Windows/web pair still needs CI evidence, independent review, a release record, and founder approval. |
 
 ## Phase 2 — Trading system learning
 | # | Item | Status |
 |---|---|---|
 | 2.1 | Persistent trading memory | **Planned** (journal tables exist; no linked memory) |
 | 2.2 | Connect observations, screenshots, notes, corrections | **Planned** |
-| 2.3 | Audit and develop DEVIANT | **Not started** (code exists; nothing assumed trained or profitable) |
+| 2.3 | Audit and develop DEVIANT | **Partial**. Source inspection found that the training label reader admitted raw durable trades. The isolated candidate reads closed, independently reviewed snapshots, retains correction provenance, and excludes current disputes. Research datasets, existing model artifacts, and profitability remain unverified. |
 | 2.4 | Python quant research infrastructure | **Not started** |
 | 2.5 | Formalize the founder's trading strategy | **Waiting on founder** (strategy text in the repo stays unverified) |
 | 2.6 | Pattern recognition | **Not started** (needs 2.1, 2.4) |
@@ -103,7 +103,7 @@ Status words: **Done** (verified, with evidence) · **Running** (in daily use) �
 | Development/production transition | **Done**: releases 1 and 2 tagged and installed |
 | Verify Observer release status | **Done** (by evidence) |
 | Owner authentication | **Done** (founder verified the passcode prompt) |
-| GC/MGC reader root cause (D1) | **Next** after release 3 install; needs the PC's Observer folder |
+| GC/MGC reader root cause (D1) | Selection defects reproduced with synthetic OCR rows and repaired in development. The original Windows OCR capture is still needed to attribute the live failure. |
 | Cloud vision unavailable on the PC (D5) | Open: check AI keys in `.env.local` |
 | Launcher and lead-task release isolation | Implemented in development under 8.1. No PC activation. |
 | Web and Windows CI on the supported engineering branches | Configured in development. Exact-commit remote CI evidence is pending. |

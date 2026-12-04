@@ -528,12 +528,9 @@ internal sealed class ExecutionParser
         // expose explicit "Buy/Sell Stop/Limit" text. Detect the live position row
         // before requiring reconstructed working orders.
         var liveAnchor = FindLivePositionAnchor(rows);
-        var symbol = InstrumentCatalog.NormalizeContractRoot(reconstructed.Select(order => order.Contract).FirstOrDefault(contract => !string.IsNullOrWhiteSpace(contract)))
-            ?? InferSymbol(rows, liveAnchor ?? reconstructed.OrderByDescending(order => order.Anchor.Y).FirstOrDefault()?.Anchor, titleSymbol);
-
         // A live position has its own quantity/P&L/close row. Exit orders alone
         // cannot prove a fill, and the exit's LIMIT/STOP is not the entry type.
-        var liveSymbol = liveAnchor is null ? symbol : InferSymbol(rows, liveAnchor, titleSymbol) ?? symbol;
+        var liveSymbol = InferSymbol(rows, liveAnchor, titleSymbol);
         var live = TryBuildLivePosition(rows, reconstructed, liveSymbol);
         if (live is not null) return live;
 
@@ -550,7 +547,8 @@ internal sealed class ExecutionParser
                 Limit = group.FirstOrDefault(order => order.Type == "LIMIT"),
                 HasOpposite = reconstructed.Any(order => order.Action != group.Key.Action),
             })
-            .FirstOrDefault(group => group.Stop is not null && group.Limit is not null && !group.HasOpposite);
+            .FirstOrDefault(group => group.Stop is not null && group.Limit is not null && !group.HasOpposite
+                && SameOrderContract(group.Stop, group.Limit));
 
         // Two same-side orders can be an unsubmitted bracket preview. They do not
         // establish a fill or a live position's entry/remaining size.
@@ -567,7 +565,9 @@ internal sealed class ExecutionParser
                 Limit = group.FirstOrDefault(order => order.Type == "LIMIT"),
                 Entry = reconstructed.FirstOrDefault(order => order.Action != group.Key.Action && order.Quantity == group.Key.Quantity),
             })
-            .FirstOrDefault(group => group.Stop is not null && group.Limit is not null && group.Entry is not null);
+            .FirstOrDefault(group => group.Stop is not null && group.Limit is not null && group.Entry is not null
+                && SameOrderContract(group.Stop, group.Limit) && SameOrderContract(group.Entry, group.Stop)
+                && SameOrderContract(group.Entry, group.Limit));
 
         ReconstructedOrder entry;
         double? stop;
@@ -607,6 +607,9 @@ internal sealed class ExecutionParser
         }
 
         var pendingSide = entry.Action == "BUY" ? "LONG" : "SHORT";
+        // Attach the instrument to the selected entry. Other reconstructed
+        // orders in the pane may name a different contract.
+        var symbol = InstrumentCatalog.NormalizeContractRoot(entry.Contract) ?? InferSymbol(rows, entry.Anchor, titleSymbol);
         var hasFullOrderLine = combinedOrders.Count > 0;
         var hasDraftControls = rows.Any(row =>
             Regex.IsMatch(row.Text, @"\b(change order type|change order quantity|^quantity$)\b", RegexOptions.IgnoreCase));
@@ -634,6 +637,10 @@ internal sealed class ExecutionParser
         string? Contract,
         double? SecondaryLimitPrice,
         OcrRow Anchor);
+
+    private static bool SameOrderContract(ReconstructedOrder first, ReconstructedOrder second) =>
+        first.Contract is null || second.Contract is null
+        || string.Equals(first.Contract, second.Contract, StringComparison.OrdinalIgnoreCase);
 
     private static OcrRow? FindLivePositionAnchor(List<OcrRow> rows)
     {
@@ -690,6 +697,7 @@ internal sealed class ExecutionParser
                 ? moneyRows[0]
                 : null;
         if (position is null) return null;
+        symbol = TickerIn(position.Row.Text) ?? symbol;
         var signed = IsSigned(position.QuantityToken);
         if (!signed && rows.Any(row => Regex.IsMatch(row.Text, @"change order quantity|change order type", RegexOptions.IgnoreCase))) return null;
 
@@ -716,6 +724,7 @@ internal sealed class ExecutionParser
             else return null;
         }
         if (symbol is null) return null;
+        var explicitContract = PositionContract(new[] { position.Row }, symbol);
 
         var exits = orders.Where(order => order.Quantity == quantity || order.Quantity is null).ToList();
         var actions = exits.Select(order => order.Action).Distinct().ToList();
@@ -730,6 +739,7 @@ internal sealed class ExecutionParser
         if (side is null) return null;
         exits = orders.Where(order => order.Action == (side == "LONG" ? "SELL" : "BUY")
             && (order.Contract is null || InstrumentCatalog.NormalizeContractRoot(order.Contract) == symbol)
+            && (order.Contract is null || explicitContract is null || string.Equals(order.Contract, explicitContract, StringComparison.OrdinalIgnoreCase))
             && (order.Quantity is null || (InstrumentCatalog.Quantity(order.Quantity) is double size && (quantity <= 0 || size <= quantity)))).ToList();
 
         var entry = FindOrderPrice(rows, position.Row);
@@ -752,11 +762,11 @@ internal sealed class ExecutionParser
             $"CURRENT={Format(FindCurrentPrice(rows, symbol))}",
             $"STOP={Format(stop)}", $"STOPS={string.Join(";", stops)}",
             $"TARGET={Format(target)}", $"TARGETS={string.Join(";", targets)}", $"PNL={Format(position.Pnl)}",
-            $"CONTRACT={PositionContract(rows, symbol)}", $"EVIDENCE={(signed ? "POSITION_SIGNED" : "POSITION_BRACKET")}"
+            $"CONTRACT={explicitContract ?? PositionContract(rows, symbol)}", $"EVIDENCE={(signed ? "POSITION_SIGNED" : "POSITION_BRACKET")}"
         });
     }
 
-    private static string? PositionContract(List<OcrRow> rows, string symbol)
+    private static string? PositionContract(IEnumerable<OcrRow> rows, string symbol)
     {
         var contracts = rows.SelectMany(row => Regex.Matches(row.Text, $@"\b{Regex.Escape(symbol)}[FGHJKMNQUVXZ]\d{{1,4}}\b", RegexOptions.IgnoreCase)
             .Select(match => match.Value.ToUpperInvariant())).Distinct().ToArray();
@@ -879,14 +889,14 @@ internal sealed class ExecutionParser
             .FirstOrDefault();
         if (ticketAnchor is null) return null;
 
-        var symbol = InferSymbol(rows, ticketAnchor, null);
         var addOrder = rows
-            .Select(row => Regex.Match(row.Text, @"Add order on\s+([A-Z0-9! ]{2,20}?)\s+at\s+([\d,]+(?:\.\d+)?)", RegexOptions.IgnoreCase))
+            .Select(row => Regex.Match(row.Text, @"Add order on\s+([A-Z0-9!:_ -]{2,40}?)\s+at\s+([\d,]+(?:\.\d+)?)", RegexOptions.IgnoreCase))
             .FirstOrDefault(match => match.Success);
 
-        if (symbol is null && addOrder is not null && addOrder.Success)
-            symbol = InstrumentCatalog.NormalizeTicker(addOrder.Groups[1].Value);
-        symbol ??= titleSymbol;
+        // The ticket's instrument outranks chart and window context. Match
+        // dated contracts as well as continuous ticker labels.
+        var ticketSymbol = addOrder is null ? null : TickerIn(addOrder.Groups[1].Value);
+        var symbol = ticketSymbol ?? InferSymbol(rows, ticketAnchor, titleSymbol);
 
         var entryPrice = addOrder is not null && addOrder.Success
             ? ParseNumber(addOrder.Groups[2].Value.Replace(",", ""))

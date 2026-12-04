@@ -98,10 +98,11 @@ type TradingState = {
     plannedReward?: number | null;
     plannedRiskSource?: "CHART" | "ESTIMATED" | null;
     riskMismatch?: { chartRisk: number; estimatedRisk: number; impliedPointValue: number | null; likelySymbol: string | null } | null;
+    instrumentUnverified?: boolean;
     financials?: ReturnType<typeof positionFinancials>;
     activeAlert: {
       id: string;
-      rule: "TRADE_COUNT" | "RISK_LIMIT";
+      rule: "TRADE_COUNT" | "RISK_LIMIT" | "INSTRUMENT_UNVERIFIED";
       severity: "WARNING" | "VIOLATION";
       title: string;
       message: string;
@@ -113,7 +114,7 @@ type TradingState = {
     } | null;
     eventsToday: Array<{
       id: string;
-      rule: "TRADE_COUNT" | "RISK_LIMIT";
+      rule: "TRADE_COUNT" | "RISK_LIMIT" | "INSTRUMENT_UNVERIFIED";
       severity: "WARNING" | "VIOLATION";
       title: string;
       message: string;
@@ -368,9 +369,8 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
     ? observer.targets.map((target) => `${target.quantity} × ${number(target.price)}`).join(" / ")
     : number(observer?.targetPrice);
   const initialRr = financials?.initialRewardToRisk ?? null;
-  // Before a fill, risk comes from the reconciled evidence (chart chip over estimate, D2);
-  // an open position keeps its initial risk.
-  const riskLabel = status === "OPEN" ? "INIT. RISK" : guardrails?.plannedRiskSource === "CHART" ? "RISK · CHART" : "RISK EST.";
+  const instrumentUnverified = showExecutionDetails && guardrails?.instrumentUnverified;
+  const riskLabel = status === "OPEN" ? "INIT. RISK" : instrumentUnverified ? "RISK UNVERIFIED" : "RISK EST.";
   const riskValue = status === "OPEN" ? financials?.initialRisk ?? null : guardrails?.plannedRisk ?? null;
   // A planned risk is about the ticket on screen now: once the reading is stale (phase
   // WAITING, or no fresh frames) the strip shows "—" and no symbol suggestion.
@@ -379,7 +379,7 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
   const plainDollars = (value: number) => "$" + Math.round(Math.abs(value)).toLocaleString("en-US");
   const mismatchText = mismatch
     ? mismatch.likelySymbol
-      ? `SYMBOL CHECK · chart shows ${plainDollars(mismatch.chartRisk)} risk, which fits ${mismatch.likelySymbol}, not ${observer?.symbol ?? "the read symbol"}`
+      ? `SYMBOL CHECK · chart evidence suggests ${mismatch.likelySymbol}. Verify the ticket instrument.`
       : `RISK CHECK · chart shows ${plainDollars(mismatch.chartRisk)} risk; the calculation says ${plainDollars(mismatch.estimatedRisk)}`
     : null;
   // A warning is about the ticket on screen now: never shown while the phase is WAITING.
@@ -856,7 +856,7 @@ export default function TradingCockpit({ floating = false, observerDocked = fals
               <b>{guardrails?.remainingTrades ?? "—"}</b>
             </div>
             <div>
-              <span>PLANNED RISK{riskCurrent && guardrails?.plannedRiskSource === "CHART" ? " · CHART" : riskCurrent && guardrails?.plannedRiskSource === "ESTIMATED" ? " · EST." : ""}</span>
+              <span>PLANNED RISK{instrumentUnverified ? " · UNVERIFIED" : riskCurrent && guardrails?.plannedRiskSource === "ESTIMATED" ? " · EST." : ""}</span>
               <b>{!riskCurrent || guardrails?.plannedRisk == null ? "—" : money(guardrails.plannedRisk)}</b>
               {mismatchText ? <small className="trading-risk-mismatch" role="status">{mismatchText}</small> : null}
             </div>

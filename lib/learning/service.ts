@@ -18,9 +18,9 @@ export async function dominantFamily(): Promise<string | null> {
 
 export async function runAndStoreLearning(familyInput?: string | null): Promise<{ family: string | null; id: string | null; report: LearningReport | null; reason?: string }> {
   const family = familyInput ? priceFamily(familyInput) : await dominantFamily();
-  if (!family) return { family: null, id: null, report: null, reason: "No journaled trades yet." };
+  if (!family) return { family: null, id: null, report: null, reason: "No independently reviewed closed trades are available for learning." };
   const trades = await loadLabeledTrades(family);
-  if (!trades.length) return { family, id: null, report: null, reason: `No journaled ${family} trades yet.` };
+  if (!trades.length) return { family, id: null, report: null, reason: `No independently reviewed closed ${family} trades are available for learning.` };
   const from = Date.parse(trades[0].openedAt) - WARMUP_MS;
   const bars = await loadBars(family, from, Date.now());
   if (bars.length < 2000) {

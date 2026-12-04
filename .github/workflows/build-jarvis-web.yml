@@ -69,9 +69,10 @@ jobs:
           npm run start -- -p 3100 > /tmp/jarvis-responsive-server.log 2>&1 &
           echo $! > /tmp/jarvis-responsive-server.pid
           for i in $(seq 1 45); do
-            if curl --fail --silent http://localhost:3100/work > /dev/null; then break; fi
+            if curl --fail --silent http://localhost:3100/home > /dev/null; then break; fi
             sleep 2
           done
+          curl --fail --silent http://localhost:3100/home > /dev/null
           npx playwright test -c playwright.config.cjs tests/responsive.spec.cjs
 
       - name: Save responsive test screenshots
