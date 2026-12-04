@@ -6,12 +6,10 @@ on:
       - claude/jarvis-ai-backend-Iw0x3
       - codex/observer-current-state
       - claude/vibrant-turing-xl9x8l
-      - development/hjv-observer-stage04
+      - 'development/**'
+      - 'feature/**'
       - 'repair/**'
-    paths:
-      - 'desktop/JarvisObserver/**'
-      - 'desktop/JarvisObserver.CoreTests/**'
-      - '.github/workflows/build-jarvis-observer.yml'
+      - 'docs/**'
   pull_request:
     branches:
       - claude/jarvis-ai-backend-Iw0x3

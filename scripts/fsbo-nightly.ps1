@@ -10,7 +10,7 @@ $ErrorActionPreference = "Continue"
 Set-Location (Join-Path $PSScriptRoot "..")
 $log = "leadgen\enrich\nightly.log"
 "`n===== $(Get-Date -Format s) ($Mode) =====" | Out-File -Append -Encoding utf8 $log
-git pull --ff-only 2>&1 | Out-File -Append -Encoding utf8 $log
+# Scheduled lead work uses the checkout prepared by the release operator.
 # SHEET_TOOL is set by the one-time setup to this PC's Claude Docs connector name (see /mcp).
 $sheetTool = $env:JARVIS_SHEET_TOOL
 if (-not $sheetTool) { $sheetTool = "SET_ME" }

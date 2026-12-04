@@ -5,16 +5,11 @@ on:
     branches:
       - claude/jarvis-ai-backend-Iw0x3
       - codex/observer-current-state
-    paths:
-      - 'app/**'
-      - 'lib/**'
-      - 'docs/company/**'
-      - 'tests/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'tsconfig.json'
-      - 'next.config.ts'
-      - '.github/workflows/build-jarvis-web.yml'
+      - claude/vibrant-turing-xl9x8l
+      - 'development/**'
+      - 'feature/**'
+      - 'repair/**'
+      - 'docs/**'
   pull_request:
     branches:
       - claude/jarvis-ai-backend-Iw0x3
@@ -50,7 +45,16 @@ jobs:
         run: npm ci
 
       - name: Verify core regressions
-        run: node --test tests/*.test.mjs
+        run: |
+          npm run typecheck
+          npm test
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - name: Verify isolated Observer journal migrations
+        run: |
+          npm install --prefix "$RUNNER_TEMP/jarvis-pglite" --no-audit --no-fund @electric-sql/pglite@0.3.14
+          JARVIS_TEST_PGLITE_MODULE="$RUNNER_TEMP/jarvis-pglite/node_modules/@electric-sql/pglite/dist/index.js" \
+            node --test tests/observer-journal-postgres.integration.mjs
 
       - name: Build
         run: npm run build

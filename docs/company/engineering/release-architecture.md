@@ -1,9 +1,9 @@
 # Development, testing and production: release architecture
 
 **Canonical source** for branches, releases, rollback, migrations and Observer releases. SOP-003, CLAUDE.md and AGENTS.md reference this file instead of repeating it.
-**Status:** approved direction (founder, 2026-12-02); the launcher and CI changes in §4–§5 still need a separate release approval.
+**Status:** approved direction (founder, 2026-12-02). The controls in §4–§5 are prepared in development and require a separate release approval for the PC.
 
-## 1. Problem
+## 1. Problem at the original checkpoint
 - Dwight's PC runs whatever branch is checked out, and `scripts/start_jarvis_local.py` runs `git pull --ff-only` on every start.
 - `scripts/fsbo-nightly.ps1` *also* pulls at 4:40 and 6:30 every morning. Code can arrive on the production machine with no review, and the next launcher start builds and runs it.
 - Since 2026-12-01 the PC is checked out on `development/hjv-observer-stage04`, so development *is* production today.
@@ -31,18 +31,15 @@ Rules:
 - Production moves only by fast-forward to a reviewed, tested, approved commit, never by direct commits.
 - PRs are used for releases and reviews when the founder asks for them.
 
-## 4. Launcher audit and change (needs release approval)
-| Today | Risk | Proposed |
-|---|---|---|
-| Pulls the checked-out branch on every start | Any branch on the PC becomes production | Launcher refuses to auto-pull unless HEAD is on the production branch; prints a warning otherwise |
-| Pulls the branch tip | Unreleased commits on production would ship | Pull only up to the newest **release tag** (`release/web-YYYY.MM.DD-N`); the tip of the branch is ignored |
-| `fsbo-nightly.ps1` pulls at 4:40/6:30 | Code changes land at 4 AM unattended | Remove the pull from the lead script; only the launcher updates code |
-| Rebuilds when the fingerprint changes | Fine | Keep; also print the release tag and commit in JARVIS STATUS |
-| No rollback command | Manual git needed | `--version <tag>` checks out a release tag; `--rollback` returns to the previous tag |
+## 4. Local release selection (needs release approval)
+
+- The launcher and `fsbo-nightly.ps1` work from the checkout selected by the release operator. Neither fetches, pulls, switches, or merges. Routine launcher invocations leave a running server alone. An approved restart requires `--restart`.
+- The release operator verifies the approved tag and full commit against the release record, then advances the PC only to that commit. The launcher requires the production checkout to sit at a local `release/web-YYYY.MM.DD-N` tag. If exactly one release tag points there, the existing startup command can use it. Multiple tags or a detached rollback require `--release <tag>`.
+- Before starting, `python scripts/start_jarvis_local.py --release <tag> --check-release` verifies the checkout without starting any process. It allows the existing tracked `package-lock.json` edit and rejects other worktree changes for release launches. The check prints the tag and SHA for the launch record. `--status` is a health check for the server already running.
+- Keep the previous approved tag, Observer executable, and data backup. Rollback uses the previous tag and the same preflight. Verify that the selected commit will preserve the lockfile edit before changing the checkout. Resolve conflicts with the founder and preserve a private copy of the existing diff. If dependencies changed, use `--install` during the approved restart, which runs `npm ci` and leaves the lockfile intact.
 
 ## 5. Automated testing (needs release approval)
-- Extend `build-jarvis-web.yml` to run on `claude/vibrant-turing-xl9x8l`, `development/**`, `feature/**`, `repair/**`. Each run covers typecheck, tests, production build, and the isolated PGlite integration tests.
-- Keep `build-jarvis-observer.yml` on the same branch patterns.
+- `build-jarvis-web.yml` and `build-jarvis-observer.yml` cover production and the `development/**`, `feature/**`, `repair/**`, and `docs/**` branch families. Web CI runs typecheck, unit and launcher tests, isolated PGlite checks, a production build, and a browser viewport matrix. Windows CI tests and publishes the Observer with an executable checksum and source commit.
 - A release candidate needs green web and Observer runs on the exact commit.
 
 ## 6. Release record (one file per release: `docs/releases/YYYY-MM-DD-<tag>.md`)

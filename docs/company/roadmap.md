@@ -69,7 +69,7 @@ Status words: **Done** (verified, with evidence) · **Running** (in daily use) �
 ## Phase 8 — Always-on infrastructure
 | # | Item | Status |
 |---|---|---|
-| 8.1 | Separate development and production | **Partial**: branch model + tagged releases 1–2 done; launcher still pulls the branch, not tags |
+| 8.1 | Separate development and production | **In development**. `development/hjv-release-observer` includes the launcher release-tag preflight, removal of both automatic pulls, and exact-commit CI triggers. Founder approval and the Windows rollout remain pending. [Release preflight and rollback](engineering/release-architecture.md#4-local-release-selection-needs-release-approval) |
 | 8.2 | Independent runtime | **Not started** (always-on host: research only, founder decision) |
 | 8.3 | Operations while the PC is off | **Partial**: lead delivery runs in the cloud |
 | 8.4 | Secure local-to-cloud communication | **Partial**: Tailscale |
@@ -105,8 +105,8 @@ Status words: **Done** (verified, with evidence) · **Running** (in daily use) �
 | Owner authentication | **Done** (founder verified the passcode prompt) |
 | GC/MGC reader root cause (D1) | **Next** after release 3 install; needs the PC's Observer folder |
 | Cloud vision unavailable on the PC (D5) | Open: check AI keys in `.env.local` |
-| Launcher pulls release tags only; remove the pull from `fsbo-nightly.ps1` | Open (part of 8.1) |
-| Web CI on all branches | Open |
+| Launcher and lead-task release isolation | Implemented in development under 8.1. No PC activation. |
+| Web and Windows CI on the supported engineering branches | Configured in development. Exact-commit remote CI evidence is pending. |
 | Verify pulse and learning crons on the PC | Open |
 | Phone numbers for leads without the PC | Deferred by founder (needs a paid authorized source) |
 | Using JARVIS with the laptop closed | Dropped by founder (12/2) |

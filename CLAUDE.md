@@ -1,7 +1,7 @@
 # JARVIS — project rules for every Claude session
 
 JARVIS is Dwight's personal operating system (Himie Johnson Ventures): a Next.js 15 app run on his
-Windows PC (`python scripts\start_jarvis_local.py` pulls, builds and starts it), a Windows Observer
+Windows PC (`python scripts\start_jarvis_local.py` builds and starts the selected checkout), a Windows Observer
 (`desktop/JarvisObserver`, C#, built by GitHub Actions), a Python lead worker (`leadgen/`), and a
 nightly Claude lead run (see `.claude/skills/nightly-lead-run`). Data lives in Supabase snapshots
 (`lib/jarvis-runtime.ts` readStoredJson / writeStoredJson).

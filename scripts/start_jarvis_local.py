@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -344,18 +345,47 @@ def run_checked(args: list[str]) -> None:
 
 
 BUILD_STAMP = ROOT / ".next" / "jarvis-build-stamp"
+PRODUCTION_BRANCH = "claude/vibrant-turing-xl9x8l"
+RELEASE_TAG = re.compile(r"release/web-\d{4}\.\d{2}\.\d{2}-[1-9]\d*")
+
+
+def git_output(*args: str) -> str:
+    return subprocess.run(
+        [command("git") or "git", "--no-optional-locks", *args], cwd=ROOT,
+        capture_output=True, text=True, encoding="utf-8", check=True, timeout=15,
+    ).stdout
+
+
+def checked_out_release(requested_tag: str | None, dev: bool) -> tuple[str, str | None]:
+    """Inspect local refs only. The operator selects and checks out an approved release."""
+    commit = git_output("rev-parse", "--verify", "HEAD^{commit}").strip()
+    branch = git_output("branch", "--show-current").strip()
+    if branch != PRODUCTION_BRANCH and branch and requested_tag is None:
+        return commit, None
+    if dev:
+        raise ValueError("Use a separate development branch for --dev.")
+    tags = [tag for tag in git_output("tag", "--points-at", commit).splitlines() if RELEASE_TAG.fullmatch(tag)]
+    if requested_tag is None and branch == PRODUCTION_BRANCH and len(tags) == 1:
+        requested_tag = tags[0]
+    if requested_tag is None:
+        raise ValueError("Select the approved local release with --release release/web-YYYY.MM.DD-N.")
+    if not RELEASE_TAG.fullmatch(requested_tag):
+        raise ValueError("Expected a release tag in the form release/web-YYYY.MM.DD-N.")
+    if requested_tag not in tags:
+        raise ValueError(f"HEAD {commit[:12]} does not match local tag {requested_tag}. Select the approved checkout first.")
+    changes = git_output("status", "--porcelain=v1", "-z", "--untracked-files=all")
+    if any(change not in {" M package-lock.json", "M  package-lock.json", "MM package-lock.json"}
+           for change in changes.split("\0") if change):
+        raise ValueError("The release checkout contains local changes beyond the existing package-lock.json edit.")
+    return commit, requested_tag
 
 
 def build_fingerprint(env: dict[str, str]) -> str:
     """What the production build depends on: the code version, local edits, and
     NEXT_PUBLIC_* settings (Next.js bakes those into the build)."""
     parts = []
-    for args in (["rev-parse", "HEAD"], ["status", "--porcelain"]):
-        try:
-            result = subprocess.run([command("git") or "git", *args], cwd=ROOT, capture_output=True, text=True, check=False)
-            parts.append(result.stdout.strip())
-        except OSError:
-            parts.append("no-git")
+    for args in (("rev-parse", "HEAD"), ("status", "--porcelain"), ("diff", "--binary", "HEAD", "--")):
+        parts.append(git_output(*args))
     parts.extend(f"{k}={v}" for k, v in sorted(env.items()) if k.startswith("NEXT_PUBLIC_"))
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
@@ -387,21 +417,11 @@ def start_window(title: str, command_text: str) -> subprocess.Popen:
 
 
 def stop_running_jarvis(env: dict[str, str]) -> None:
-    """Close the JARVIS APP / JARVIS WORKFLOWS windows (and anything still serving port 3000)."""
-    if os.name == "nt":
-        for title in ("JARVIS APP*", "JARVIS WORKFLOWS*"):
-            subprocess.run(["taskkill", "/FI", f"WINDOWTITLE eq {title}", "/T", "/F"], capture_output=True, check=False)
-        try:
-            out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, check=False).stdout
-            pids = {line.split()[-1] for line in out.splitlines() if ":3000 " in line and "LISTENING" in line}
-            for pid in pids:
-                if pid.isdigit() and pid != "0":
-                    subprocess.run(["taskkill", "/PID", pid, "/T", "/F"], capture_output=True, check=False)
-        except OSError:
-            pass
-    else:
-        subprocess.run(["pkill", "-f", "next start"], check=False)
-        subprocess.run(["pkill", "-f", "next-server"], check=False)
+    """Close the named Windows launcher windows without touching other servers."""
+    if os.name != "nt":
+        return
+    for title in ("JARVIS APP*", "JARVIS WORKFLOWS*"):
+        subprocess.run(["taskkill", "/FI", f"WINDOWTITLE eq {title}", "/T", "/F"], capture_output=True, check=False)
     for _ in range(20):
         if fetch_health(env) is None:
             return
@@ -413,7 +433,9 @@ def main() -> int:
     parser.add_argument("--install", action="store_true", help="Run npm install even if node_modules exists.")
     parser.add_argument("--dev", action="store_true", help="Development mode (live code reload, much slower).")
     parser.add_argument("--rebuild", action="store_true", help="Rebuild the production version even if nothing changed.")
-    parser.add_argument("--no-update", action="store_true", help="Do not download the latest Jarvis code before starting.")
+    parser.add_argument("--no-update", action="store_true", help=argparse.SUPPRESS)  # Older shortcuts still work.
+    parser.add_argument("--release", metavar="TAG", help="Require the checked-out commit to match this approved local release tag.")
+    parser.add_argument("--check-release", action="store_true", help="Check the local checkout and release tag without starting anything.")
     parser.add_argument("--restart", action="store_true", help="Stop the running JARVIS first, then start it again (loads new code).")
     parser.add_argument("--no-workflow-ui", action="store_true", help="Do not launch the Workflow inspector.")
     parser.add_argument("--no-browser", action="store_true", help="Do not open JARVIS Core automatically.")
@@ -451,6 +473,17 @@ def main() -> int:
     print("\nJARVIS LOCAL OPERATOR")
     print("=" * 64)
     print("Repo:", ROOT)
+
+    try:
+        commit, release = checked_out_release(args.release, args.dev)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        print("\nRelease check failed:", error)
+        return 2
+    print("Source commit:", commit)
+    if release:
+        print("Release tag:", release)
+    if args.check_release:
+        return 0
 
     missing = [name for name in ("git", "node", "npm") if not command(name)]
     if missing:
@@ -492,46 +525,31 @@ def main() -> int:
         print("  model provider:", "READY" if model_ready else "MISSING ANTHROPIC_API_KEY / OPENAI_API_KEY (plain-code checks still run)")
         print("  durable Supabase:", "READY" if supabase_ready else "INCOMPLETE (local app can run, durable state may not)")
 
-    if not args.no_update and (ROOT / ".git").exists():
-        # Download the newest Jarvis code (fast-forward only: never overwrites local edits).
-        try:
-            before = subprocess.run([command("git") or "git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False).stdout.strip()
-            pulled = subprocess.run([command("git") or "git", "pull", "--ff-only"], cwd=ROOT, capture_output=True, text=True, check=False, timeout=60)
-            after = subprocess.run([command("git") or "git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False).stdout.strip()
-            if pulled.returncode != 0:
-                print("\nCould not download updates (continuing with the code you have):", (pulled.stderr or pulled.stdout).strip().splitlines()[-1:] )
-            elif before != after:
-                print(f"\nDownloaded the latest Jarvis code ({before[:7]} -> {after[:7]}).")
-                if (ROOT / "package.json").exists():
-                    changed = subprocess.run([command("git") or "git", "diff", "--name-only", before, after], cwd=ROOT, capture_output=True, text=True, check=False).stdout
-                    if "package-lock.json" in changed or "package.json" in changed:
-                        args.install = True
-            else:
-                print("\nJarvis code is up to date.")
-        except (OSError, subprocess.TimeoutExpired) as error:
-            print("\nUpdate check skipped:", error)
-
-    if args.install or not (ROOT / "node_modules").exists():
-        print("\nInstalling Node dependencies...")
-        try:
-            run_checked([command("npm"), "install"])
-        except (subprocess.CalledProcessError, OSError):
-            print("npm install failed. Fix the error above before starting JARVIS.")
-            return 3
-
     env = read_env(ENV_FILE)
-    if fetch_health(env) is not None:
-        stale = not args.dev and (not BUILD_STAMP.exists() or BUILD_STAMP.read_text(encoding="utf-8").strip() != build_fingerprint(env))
-        if args.restart or stale:
-            print("\nJARVIS is running " + ("old code: restarting it with the new version..." if stale else "- restarting it..."))
-            stop_running_jarvis(env)
-    if fetch_health(env) is not None:
-        print("\nJARVIS is already running on localhost:3000. Not starting a second copy.")
-        print("To restart it: python scripts\\start_jarvis_local.py --restart")
-        print_health(fetch_health(env))
+    health = fetch_health(env)
+    if health is not None and not args.restart:
+        print("\nJARVIS is already running on localhost:3000.")
+        print("The checkout above identifies files on disk only. This invocation did not start a server.")
+        restart = f" --release {release}" if release else ""
+        print(f"To restart it: python scripts\\start_jarvis_local.py{restart} --restart")
+        print_health(health)
         if not args.no_browser:
             webbrowser.open("http://localhost:3000/home")
         return 0
+    if health is not None:
+        print("\nRestart requested. Stopping the running JARVIS...")
+        stop_running_jarvis(env)
+        if fetch_health(env) is not None:
+            print("JARVIS is still running. Stop it through its own terminal or service manager, then start this release.")
+            return 4
+
+    if args.install or not (ROOT / "node_modules").exists():
+        print("\nInstalling locked Node dependencies...")
+        try:
+            run_checked([command("npm"), "ci"])
+        except (subprocess.CalledProcessError, OSError):
+            print("npm ci failed. Resolve the dependency mismatch before starting JARVIS.")
+            return 3
 
     if args.dev:
         print("\nStarting JARVIS in development mode (slow; for editing code)...")
