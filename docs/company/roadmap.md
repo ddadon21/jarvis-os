@@ -16,7 +16,7 @@ Status words: **Done** (verified, with evidence) Â· **Running** (in daily use) Â
 | 1.4 | Live read-only validation | **Blocked on Windows evidence and rollout**. Plan `../trading/live-validation.md`. | Confirm the current PC pair, qualify and approve the new exact pair, then observe at least five ordinary trading days and five actual trades. |
 | 1.5 | Reconcile historical trading data | **Not started** | Backup preserved (12,644 files); Stage 01 migration not applied; disputed records stay disputed |
 | 1.6 | Contextual evidence capture | **Partial** | Observer saves OCR snapshots/screenshots locally; no lifecycle linkage or annotation UI yet |
-| 1.7 | Observer release documentation | **In development** | The 1.2.0 CI and install record is retained. The changed reader uses 1.2.1 in its runtime and Windows metadata. Its exact Windows/web pair still needs CI evidence, independent review, a release record, and founder approval. |
+| 1.7 | Observer release documentation | **Tested** | [Observer 1.2.1 and web candidate](../releases/2026-12-04-observer-1.2.1.md) records the paired source, Windows and web CI, hashes and rollback. Independent review, founder approval and live validation are pending. |
 
 ## Phase 2 â€” Trading system learning
 | # | Item | Status |
@@ -106,7 +106,7 @@ Status words: **Done** (verified, with evidence) Â· **Running** (in daily use) Â
 | GC/MGC reader root cause (D1) | Selection defects reproduced with synthetic OCR rows and repaired in development. The original Windows OCR capture is still needed to attribute the live failure. |
 | Cloud vision unavailable on the PC (D5) | Open: check AI keys in `.env.local` |
 | Launcher and lead-task release isolation | Implemented in development under 8.1. No PC activation. |
-| Web and Windows CI on the supported engineering branches | Configured in development. Exact-commit remote CI evidence is pending. |
+| Web and Windows CI on the supported engineering branches | Verified on the [same candidate commit](../releases/2026-12-04-observer-1.2.1.md). |
 | Verify pulse and learning crons on the PC | Open |
 | Phone numbers for leads without the PC | Deferred by founder (needs a paid authorized source) |
 | Using JARVIS with the laptop closed | Dropped by founder (12/2) |
