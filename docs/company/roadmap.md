@@ -34,8 +34,8 @@ Status words: **Done** (verified, with evidence) Â· **Running** (in daily use) Â
 | # | Item | Status |
 |---|---|---|
 | 3.1 | Permanent employee identities | **Partial** (Observer, Supervisor, Lead Generator `DEAL_FINDER` exist; design in `engineering/employee-os.md`) |
-| 3.2 | Department and employee registries | **Designed** |
-| 3.3 | Persistent task queues | **Designed** (`hjv_*` tables, leases, idempotency) |
+| 3.2 | Department and employee registries | **Tested in isolation**. The migration seeds the three existing identities with their current permission ceilings in the primary workspace. Runtime adoption and migration approval are pending. |
+| 3.3 | Persistent task queues | **Partial, tested in isolation**. Workspace-scoped task records, idempotency, claim and renewal, fenced completion, and bounded retry survived the isolated database checks. The current loop still uses snapshots. Cutover, remote worker credentials, approval and verification routing remain open. |
 | 3.4 | Employee permissions | **Partial** (email guard hook, owner passcode; no per-employee enforcement) |
 | 3.5 | Connect MCPs and APIs | **Partial** (capability registry: `capability-registry.md`) |
 | 3.6 | Company-owned skills | **Partial** (`nightly-lead-run`, `fsbo-enrich`, `jarvis-screen-check`, `/ship`, `/finance-update`) |

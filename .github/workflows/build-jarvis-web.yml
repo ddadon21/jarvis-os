@@ -50,11 +50,11 @@ jobs:
           npm test
           python3 -m unittest discover -s scripts -p 'test_*.py'
 
-      - name: Verify isolated Observer journal migrations
+      - name: Verify isolated Observer and workforce migrations
         run: |
           npm install --prefix "$RUNNER_TEMP/jarvis-pglite" --no-audit --no-fund @electric-sql/pglite@0.3.14
           JARVIS_TEST_PGLITE_MODULE="$RUNNER_TEMP/jarvis-pglite/node_modules/@electric-sql/pglite/dist/index.js" \
-            node --test tests/observer-journal-postgres.integration.mjs
+            node --test tests/*-postgres.integration.mjs
 
       - name: Build
         run: npm run build

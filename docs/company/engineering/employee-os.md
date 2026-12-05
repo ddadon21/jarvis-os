@@ -1,6 +1,6 @@
 # Employee operating system: design plan
 
-**Status:** plan (founder-approved as the next major foundation after reliability and revenue stabilization). Not started.
+**Status:** initial registry and task-lease migration tested in isolated development. Runtime adoption and production migration require separate review and approval.
 **Goal:** adding an employee means registering it (role, department, skills, tools, budget, schedule), not building a new system. Execution is durable and observable. The Floor shows only real work.
 
 ## 1. What exists today (keep and migrate, don't rebuild)
@@ -16,7 +16,14 @@ All three surfaces now read task execution evidence from `/api/workforce` throug
 
 For the 3D blockout, first map the three existing operational identities to stable workstations. Keep planned departments and roles visibly inactive. Preserve the Home orb, keyboard controls, and mobile sheet. Establish interaction, memory, and loading baselines on representative hardware before selecting production assets or a rendering engine.
 
-## 2. Data model (Supabase; proposed)
+## 2. Data model (Supabase)
+
+The [initial migration](../../../supabase/migrations/20261205011807_hjv_workforce_registry.sql) creates workspace-scoped departments, employees and tasks. It seeds only the three existing primary-workspace identities, retaining their permissions and identifiers. Existing task snapshots and schedules require an explicit cutover. The migration does not backfill them. Browser roles cannot read or write these tables or invoke worker functions.
+
+Task intake has a database-enforced workspace idempotency key. A worker claims eligible internal work with a bounded lease and a unique token. The old token cannot renew, fail or submit an attempt after expiry or takeover. Failure is terminal by default. For explicitly retryable work, the service can request a bounded delay within the task's attempt limit. Submitted output enters `REVIEWING`; a separate reviewer workflow must still be connected. The SQL functions are available to the trusted server role. A remote worker must use a scoped server adapter and must not receive that role's key.
+
+Verification used the [isolated database suite](../../../tests/workforce-registry-postgres.integration.mjs), including a database close/reopen while a lease was active. A separate PostgreSQL 17.5 test kept one claim transaction open while a second connection claimed a different task under a 1.5-second statement timeout. Neither worker could claim the other's task. The next isolated integration needs to exercise the existing Snapshot-to-task mapping, authorized worker adapter, approval linkage, and side-effect idempotency before proposing a cutover.
+
 | Table | Contents |
 |---|---|
 | `hjv_departments` | id, name, mission, owner employee |
@@ -38,7 +45,7 @@ For the 3D blockout, first map the three existing operational identities to stab
   3. Run the skill.
   4. Write evidence and costs.
   5. Release the lease.
-- An expired lease is re-claimable; `attempts > max_attempts` moves the task to dead-letter (FAILED + alert).
+- An expired lease is reclaimable only while an attempt remains. A later claim pass marks an exhausted attempt failed. Automatic alerts and a dead-letter review interface are pending.
 - **Idempotency:** each side effect (email draft, sheet write, Supabase insert) carries the task's idempotency key, so retries never duplicate.
 - **Budgets:**
   - The employee's monthly budget, and a per-task cap, are checked before each model call.
