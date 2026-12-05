@@ -69,3 +69,19 @@ for (const size of viewports) {
     }
   });
 }
+
+test("opening the workforce with cached operator intent leaves the server schedule off", async ({ page }) => {
+  const writes = [];
+  await page.addInitScript(() => localStorage.setItem("jarvis-workforce-operator-intent-v1", "ACTIVE"));
+  await page.route("**/api/workforce**", async (route) => {
+    if (route.request().method() === "POST") writes.push(route.request().url());
+    await route.fulfill({ json: {
+      workforce: { autonomy: { enabled: false }, agents: [], tasks: [] },
+      servedAt: Date.now(),
+      executions: [],
+    } });
+  });
+  await page.goto("/workforce");
+  await expect(page.getByRole("button", { name: "START 24/7", exact: true })).toBeEnabled();
+  expect(writes).toEqual([]);
+});

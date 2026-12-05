@@ -114,7 +114,7 @@
 .rosterRow small { font-size: 7.5px; color: var(--ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .rosterRow > b { font-size: 7px; letter-spacing: .08em; color: var(--ink-dim); white-space: nowrap }
 .rosterRow.tone_working > b, .rosterRow.tone_online > b { color: var(--crimson-hot) }
-.rosterRow.tone_blocked > b { color: var(--amber) }
+.rosterRow:is(.tone_blocked, .tone_draining, .tone_unconfirmed) > b { color: var(--amber) }
 .rosterRow.tone_error > b { color: #fff }
 .rosterRow.tone_standby { opacity: .72 }
 
@@ -185,7 +185,7 @@
 .tone_online .agentHalo { opacity: .75 }
 .tone_blocked .roomFloor { stroke: rgba(224, 160, 64, .8) }
 .tone_blocked .roomBracket, .tone_blocked .agentToken { stroke: var(--amber, #e0a040) }
-.tone_blocked .roomState { fill: var(--amber, #e0a040) }
+:is(.tone_blocked, .tone_draining, .tone_unconfirmed) .roomState { fill: var(--amber, #e0a040) }
 .tone_error .roomFloor { stroke: #ff2d2d; animation: incident 1.2s steps(2) infinite }
 .tone_error .roomState { fill: #fff }
 .tone_standby .roomFloor { fill: rgba(8, 7, 8, .92); stroke: rgba(183, 31, 38, .25) }
@@ -257,7 +257,7 @@
 }
 .deskStatus { display: inline-flex; align-items: center; gap: 6px; font-size: 9px; letter-spacing: .12em; color: var(--crimson-hot) }
 .deskStatus i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor }
-.deskFrame.tone_blocked .deskStatus { color: var(--amber) }
+.deskFrame:is(.tone_blocked, .tone_draining, .tone_unconfirmed) .deskStatus { color: var(--amber) }
 .deskFrame.tone_error .deskStatus { color: #fff }
 .deskFrame.tone_standby .deskStatus { color: #7c6c6e }
 .deskClose {

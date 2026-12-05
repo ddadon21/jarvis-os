@@ -69,6 +69,7 @@
 .name { font-size: 10px; letter-spacing: 0.24em; color: #e6e6e6; }
 .state { font-size: 9px; letter-spacing: 0.2em; color: #8a8a8a; }
 .s_running { color: #ff5a62; }
+.s_draining, .s_unconfirmed { color: #e5b273; }
 .s_blocked { color: #e0a040; }
 .s_failed { color: #ff2d3a; }
 .s_setup { color: #6aa6e6; }

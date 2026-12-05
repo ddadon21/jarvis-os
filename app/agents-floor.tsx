@@ -2,6 +2,8 @@
 
 import { Activity, Crosshair, Radio, ShieldAlert, TriangleAlert, X } from "lucide-react";
 import { readAuthoritativeTradingState, serverNow } from "./use-trading-state";
+import type { FloorState } from "./use-workforce";
+import type { WorkforceExecution } from "../lib/workforce-execution";
 import { readingFresh } from "../lib/trading-risk-evidence";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -240,19 +242,31 @@ function buildEquipment(id: string, area: { x: number; y: number; w: number; h: 
 /* Status helpers                                                      */
 /* ------------------------------------------------------------------ */
 
-type Tone = "working" | "online" | "standby" | "blocked" | "setup" | "error";
+type Tone = "working" | "draining" | "unconfirmed" | "queued" | "paused" | "offline" | "online" | "standby" | "blocked" | "setup" | "error";
 
-function toneFor(agent: WorkforceAgent, floorActive: boolean): Tone {
-  if (agent.status === "ERROR") return "error";
-  if (agent.status !== "RUNNING" && agent.setupNeeded?.length) return "setup";
-  if (agent.status === "BLOCKED") return floorActive ? "blocked" : "standby";
-  if (!floorActive) return "standby";
-  if (agent.status === "RUNNING") return "working";
-  return "online";
+function toneFor(state: FloorState | undefined, floorActive: boolean): Tone {
+  switch (state) {
+    case "running": return "working";
+    case "draining": return "draining";
+    case "unconfirmed": return "unconfirmed";
+    case "failed": return "error";
+    case "setup": return "setup";
+    case "blocked": return "blocked";
+    case "queued": return "queued";
+    case "paused": return "paused";
+    case "offline": return "offline";
+    case "idle": return floorActive ? "online" : "standby";
+    default: return "standby";
+  }
 }
 
 function toneLabel(tone: Tone) {
   if (tone === "working") return "WORKING";
+  if (tone === "draining") return "PAUSE REQUESTED";
+  if (tone === "unconfirmed") return "STATUS UNVERIFIED";
+  if (tone === "queued") return "QUEUED";
+  if (tone === "paused") return "PAUSED";
+  if (tone === "offline") return "OFFLINE";
   if (tone === "online") return "ON DUTY";
   if (tone === "blocked") return "BLOCKED";
   if (tone === "error") return "INCIDENT";
@@ -328,11 +342,13 @@ type FloorProps = {
   tasks: WorkforceTask[];
   events: WorkforceEvent[];
   floorActive: boolean;
+  states: ReadonlyMap<string, FloorState>;
+  executions: ReadonlyMap<string, WorkforceExecution>;
   selectedId: string;
   onSelect: (id: string) => void;
 };
 
-export default function AgentsFloor({ agents, tasks, events, floorActive, selectedId, onSelect }: FloorProps) {
+export default function AgentsFloor({ agents, tasks, events, floorActive, states, executions, selectedId, onSelect }: FloorProps) {
   const [portrait, setPortrait] = useState(false);
   const [calm, setCalm] = useState(true);
   const [deskId, setDeskId] = useState<string | null>(null);
@@ -357,14 +373,14 @@ export default function AgentsFloor({ agents, tasks, events, floorActive, select
   }
 
   const counts = useMemo(() => {
-    const tones = agents.map((agent) => toneFor(agent, floorActive));
+    const tones = agents.map((agent) => toneFor(states.get(agent.id), floorActive));
     return {
-      working: tones.filter((tone) => tone === "working" || tone === "online").length,
+      working: tones.filter((tone) => tone === "working").length,
       blocked: tones.filter((tone) => tone === "blocked").length,
       incidents: tones.filter((tone) => tone === "error").length,
       setup: tones.filter((tone) => tone === "setup").length,
     };
-  }, [agents, floorActive]);
+  }, [agents, floorActive, states]);
 
   const liveObserver = observerIsLive(trading.state);
   const feed = events.slice(0, portrait ? 6 : 16);
@@ -378,7 +394,7 @@ export default function AgentsFloor({ agents, tasks, events, floorActive, select
         </div>
         <div className={styles.frameStats}>
           <LifetimeEarnedStat feed={earned} />
-          <span><i className={styles.dotOnline} /> {counts.working} ON DUTY</span>
+          <span><i className={styles.dotOnline} /> {counts.working} WORKING</span>
           <span><i className={styles.dotBlocked} /> {counts.blocked} BLOCKED</span>
           <span><i className={styles.dotSetup} /> {counts.setup} NEEDS SETUP</span>
           <span><i className={styles.dotError} /> {counts.incidents} INCIDENT</span>
@@ -425,7 +441,7 @@ export default function AgentsFloor({ agents, tasks, events, floorActive, select
             {agents.map((agent) => {
               const room = layout.rooms[agent.id];
               if (!room) return null;
-              const tone = toneFor(agent, floorActive);
+              const tone = toneFor(states.get(agent.id), floorActive);
               return (
                 <g key={"corridor-" + agent.id} className={styles["corridor_" + tone]}>
                   <path d={room.path} className={styles.corridorBed} />
@@ -435,29 +451,27 @@ export default function AgentsFloor({ agents, tasks, events, floorActive, select
             })}
 
             {/* Data pulses travelling to / from the core */}
-            {!calm && floorActive ? agents.map((agent, index) => {
+            {!calm ? agents.map((agent, index) => {
               const room = layout.rooms[agent.id];
-              const tone = toneFor(agent, floorActive);
-              if (!room || (tone !== "working" && tone !== "online")) return null;
-              const duration = (tone === "working" ? 2.4 : 4.2) + (index % 3) * 0.35;
+              const tone = toneFor(states.get(agent.id), floorActive);
+              if (!room || tone !== "working") return null;
+              const duration = 2.4 + (index % 3) * 0.35;
               return (
                 <g key={"pulse-" + agent.id}>
                   <circle r={3.2 * layout.fs} className={styles.pulse}>
                     <animateMotion dur={duration + "s"} repeatCount="indefinite" path={room.path} begin={(index * 0.37) + "s"} />
                   </circle>
-                  {tone === "working" ? (
-                    <circle r={2.4 * layout.fs} className={styles.pulseReturn}>
-                      <animateMotion
-                        dur={(duration * 1.3) + "s"}
-                        repeatCount="indefinite"
-                        path={room.path}
-                        keyPoints="1;0"
-                        keyTimes="0;1"
-                        calcMode="linear"
-                        begin={(index * 0.21) + "s"}
-                      />
-                    </circle>
-                  ) : null}
+                  <circle r={2.4 * layout.fs} className={styles.pulseReturn}>
+                    <animateMotion
+                      dur={(duration * 1.3) + "s"}
+                      repeatCount="indefinite"
+                      path={room.path}
+                      keyPoints="1;0"
+                      keyTimes="0;1"
+                      calcMode="linear"
+                      begin={(index * 0.21) + "s"}
+                    />
+                  </circle>
                 </g>
               );
             }) : null}
@@ -468,10 +482,10 @@ export default function AgentsFloor({ agents, tasks, events, floorActive, select
               return (
                 <FloorRoom
                   key={"room-" + agent.id}
-                  agent={agent}
+                  agent={{ ...agent, currentWork: executions.get(agent.id)?.title ?? "" }}
                   room={room}
                   layout={layout}
-                  tone={toneFor(agent, floorActive)}
+                  tone={toneFor(states.get(agent.id), floorActive)}
                   selected={selectedId === agent.id}
                   trading={agent.id === "TRADING_OBSERVER" ? trading : null}
                   earned={agent.id === "TRADING_OBSERVER" ? earned : null}
@@ -488,7 +502,7 @@ export default function AgentsFloor({ agents, tasks, events, floorActive, select
               <text x={layout.core.cx} y={layout.core.cy + 4 * layout.fs} className={styles.coreLabel} style={{ fontSize: 13 * layout.fs }}>JARVIS</text>
               {layout.fs === 1 ? (
                 <text x={layout.core.cx} y={layout.core.cy + layout.core.r + 18} className={styles.coreSub} style={{ fontSize: 9 }}>
-                  {floorActive ? "CORE // ORCHESTRATING" : "CORE // STANDBY"}
+                  {floorActive ? "CORE // SCHEDULED" : "CORE // STANDBY"}
                 </text>
               ) : null}
             </g>
@@ -501,7 +515,7 @@ export default function AgentsFloor({ agents, tasks, events, floorActive, select
           <div className={styles.roster}>
             {agents.map((agent) => {
               const profile = profileFor(agent);
-              const tone = toneFor(agent, floorActive);
+              const tone = toneFor(states.get(agent.id), floorActive);
               return (
                 <button
                   type="button"
@@ -525,11 +539,11 @@ export default function AgentsFloor({ agents, tasks, events, floorActive, select
 
       {deskAgent ? (
         <DeskView
-          agent={deskAgent}
+          agent={{ ...deskAgent, currentWork: executions.get(deskAgent.id)?.title ?? "" }}
           tasks={tasks.filter((task) => task.assignedTo === deskAgent.id)}
           events={eventsForAgent(events, deskAgent, profileFor(deskAgent))}
           allEvents={events}
-          floorActive={floorActive}
+          tone={toneFor(states.get(deskAgent.id), floorActive)}
           trading={trading}
           earned={earned}
           onClose={() => setDeskId(null)}
@@ -693,7 +707,7 @@ function DeskView({
   tasks,
   events,
   allEvents,
-  floorActive,
+  tone,
   trading,
   earned,
   onClose,
@@ -702,14 +716,13 @@ function DeskView({
   tasks: WorkforceTask[];
   events: WorkforceEvent[];
   allEvents: WorkforceEvent[];
-  floorActive: boolean;
+  tone: Tone;
   trading: TradingFeed;
   earned: EarnedFeed;
   onClose: () => void;
 }) {
   const profile = profileFor(agent);
   const Icon = profile.icon;
-  const tone = toneFor(agent, floorActive);
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;

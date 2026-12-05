@@ -8,6 +8,14 @@
 - A 24/7 loop (`workflows/jarvis-workforce-loop.ts`), approvals (`jarvis_approvals`), memory facts, runtime events, model routing (`lib/jarvis-models.ts`), and the Floor UI.
 - **Gap:** tasks live inside one JSON snapshot. That means no leases, attempts, dead-letter, dependencies, idempotency, per-employee cost, or performance history. A snapshot overwrite can lose work.
 
+### Workforce environment baseline, December 4–5
+
+`app/mini-office.tsx` and `app/floor-scene.tsx` share the isometric SVG/CSS workstation in `app/agent-figure.tsx`. `/workforce` also has an interactive top-down SVG map in `app/agents-floor.tsx`. The repo has no WebGL scene engine, rigged character models, GLB workstation assets, or 3D camera to extend. The existing views already provide stable employee selection, a desktop panel, and a mobile sheet. Keep them available as the lightweight view and fallback during future 3D work.
+
+All three surfaces now read task execution evidence from `/api/workforce` through the shared state reader. The current source is the running JARVIS Node process, so only a fresh in-process model attempt can activate a workstation. Missing or stale proof is unverified. The read path issues no start, stop, or resume commands. This covers the existing Windows server deployment model. It does not grant a durable lease or imply that another worker host has stopped. The durable task store must supply cross-worker proof before the same standard can be used for a distributed runtime.
+
+For the 3D blockout, first map the three existing operational identities to stable workstations. Keep planned departments and roles visibly inactive. Preserve the Home orb, keyboard controls, and mobile sheet. Establish interaction, memory, and loading baselines on representative hardware before selecting production assets or a rendering engine.
+
 ## 2. Data model (Supabase; proposed)
 | Table | Contents |
 |---|---|

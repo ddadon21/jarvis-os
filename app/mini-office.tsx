@@ -32,7 +32,8 @@ export default function MiniOffice({ workforce, onOpen }: { workforce: Workforce
 
   const shown = workforce.ranked.slice(0, compact ? 3 : 4);
   const working = workforce.ranked.filter((agent) => workforce.states.get(agent.id) === "running").length;
-  const label = `Open the Floor: ${workforce.agents.length} agents, ${working} working${workforce.approvals.length ? `, ${workforce.approvals.length} waiting for approval` : ""}. ` +
+  const draining = workforce.ranked.filter((agent) => workforce.states.get(agent.id) === "draining").length;
+  const label = `Open the Floor: ${workforce.agents.length} agents, ${working} working${draining ? `, ${draining} finishing an attempt before pausing` : ""}${workforce.approvals.length ? `, ${workforce.approvals.length} waiting for approval` : ""}. ` +
     shown.map((agent) => `${profileFor(agent).name} ${workforce.states.get(agent.id)}`).join(", ");
 
   return (

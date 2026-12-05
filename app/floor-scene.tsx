@@ -14,7 +14,8 @@ import styles from "./floor-scene.module.css";
 type Workforce = ReturnType<typeof useWorkforce>;
 
 const STATE_LABEL: Record<FloorState, string> = {
-  running: "WORKING", idle: "ON STANDBY", paused: "PAUSED", queued: "QUEUED", blocked: "BLOCKED", failed: "FAILED", offline: "OFFLINE", setup: "NEEDS SETUP",
+  running: "WORKING", draining: "PAUSE REQUESTED", unconfirmed: "STATUS UNVERIFIED", idle: "ON STANDBY", paused: "PAUSED",
+  queued: "QUEUED", blocked: "BLOCKED", failed: "FAILED", offline: "OFFLINE", setup: "NEEDS SETUP",
 };
 
 /**
@@ -63,6 +64,7 @@ export default function FloorScene({ workforce, origin, onClose }: { workforce: 
   const station = (item: WorkforceAgent) => {
     const state = workforce.states.get(item.id) ?? "idle";
     const profile = profileFor(item);
+    const execution = workforce.executions.get(item.id);
     return (
       <button
         key={item.id}
@@ -70,7 +72,7 @@ export default function FloorScene({ workforce, origin, onClose }: { workforce: 
         className={`${styles.station} ${selected === item.id ? styles.stationOn : ""} ${selected && selected !== item.id ? styles.stationDim : ""}`}
         onClick={() => { setSheet(null); setSelected(selected === item.id ? null : item.id); }}
         aria-pressed={selected === item.id}
-        aria-label={`${profile.name}: ${STATE_LABEL[state]}. ${item.currentWork}`}
+        aria-label={`${profile.name}: ${STATE_LABEL[state]}${execution ? `. ${execution.title}` : ""}`}
       >
         <AgentFigure state={state} pulse={Boolean(workforce.handoff?.summary.toUpperCase().includes(profile.name))} />
         <span className={styles.name}>{profile.name}</span>
@@ -165,6 +167,7 @@ export default function FloorScene({ workforce, origin, onClose }: { workforce: 
 function AgentHud({ agent, workforce, onClose }: { agent: WorkforceAgent; workforce: Workforce; onClose: () => void }) {
   const profile = profileFor(agent);
   const state = workforce.states.get(agent.id) ?? "idle";
+  const execution = workforce.executions.get(agent.id);
   const tasks = useMemo(
     () => workforce.tasks.filter((task) => task.assignedTo === agent.id).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
     [agent.id, workforce.tasks],
@@ -178,7 +181,7 @@ function AgentHud({ agent, workforce, onClose }: { agent: WorkforceAgent; workfo
     <Sheet title={profile.name} subtitle={`${profile.role} · ${profile.station}`} onClose={onClose} hud>
       <div className={styles.hudState}>
         <span className={`${styles.state} ${styles[`s_${state}`]}`}>{STATE_LABEL[state]}</span>
-        <em>{workforce.paused.has(agent.id) ? "paused by you" : workforce.loopOn ? `cycle every 15 min · last ${timeAgo(agent.lastRanAt)}` : `24/7 schedule off · last ${timeAgo(agent.lastRanAt)}`}</em>
+        <em>{state === "draining" ? "current attempt still running" : workforce.stale ? "workforce feed is stale" : workforce.paused.has(agent.id) ? "paused by you" : workforce.loopOn ? `cycle every 15 min · last ${timeAgo(agent.lastRanAt)}` : `24/7 schedule off · last ${timeAgo(agent.lastRanAt)}`}</em>
         <button
           type="button"
           className={styles.icon}
@@ -202,7 +205,12 @@ function AgentHud({ agent, workforce, onClose }: { agent: WorkforceAgent; workfo
       </div>
       {agent.incidents?.length ? <div className={styles.item}><small>WHAT BROKE</small>{agent.incidents.map((item) => <b key={item} className={styles.bad}>{item}</b>)}</div> : null}
       {agent.setupNeeded?.length ? <div className={styles.item}><small>NEEDS SETUP</small>{agent.setupNeeded.slice(0, 4).map((item) => <span key={item}>{item}</span>)}</div> : null}
-      <div className={styles.item}><small>CURRENT WORK</small><b>{agent.currentWork || "—"}</b></div>
+      {execution ? (
+        <div className={styles.item}>
+          <small>ACTIVE ASSIGNMENT</small><b>{execution.title}</b>
+          <span>Worker heartbeat {timeAgo(new Date(execution.heartbeatAt).toISOString())}</span>
+        </div>
+      ) : <div className={styles.item}><small>LAST ASSIGNMENT</small><b>{agent.currentWork || "—"}</b></div>}
       <div className={styles.item}><small>LATEST RESULT</small><span className={styles.clamp}>{agent.lastResult || "—"}</span></div>
       {latest ? (
         <div className={styles.item}>

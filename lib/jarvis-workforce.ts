@@ -1497,6 +1497,7 @@ async function executeQueuedTasks(tasks: AgentTask[], agents: AgentState[], now:
   let nextTasks = tasks;
   let nextAgents = agents;
   for (const task of runnable) {
+    if (!onlyTaskId && (await getPausedAgents()).has(task.assignedTo)) continue;
     const agent = nextAgents.find((item) => item.id === task.assignedTo);
     if (!agent) continue;
     nextTasks = updateTask(nextTasks, task.id, { status: "RUNNING", blockedReason: null });

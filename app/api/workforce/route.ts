@@ -2,6 +2,7 @@ import { getPausedAgents, setAgentPaused } from "../../../lib/agent-pause";
 import { requestIsOwner } from "../../../lib/owner-auth";
 import { addWorkforceTask, decideWorkforceTask, getOrSeedWorkforceState, runWorkforceCycle, runWorkforceTaskNow } from "../../../lib/jarvis-workforce";
 import { getRecentEvents, isAgentId, type AgentId, type AgentPermission, type AgentTaskPriority, type RuntimeDomain } from "../../../lib/jarvis-runtime";
+import { activeWorkforceExecutions } from "../../../lib/workforce-execution";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -26,19 +27,22 @@ export async function GET() {
     getRecentEvents(),
     getPausedAgents(),
   ]);
+  const executions = activeWorkforceExecutions();
   return Response.json({
     ok: true,
     workforce: state,
     pausedAgents: [...paused],
+    executions,
+    servedAt: Date.now(),
     recentEvents: recentEvents.slice(0, 24),
     counts: {
       agents: state.agents.length,
       activeObjectives: state.objectives.filter((objective) => objective.status === "ACTIVE").length,
       queuedTasks: (state.tasks ?? []).filter((task) => task.status === "QUEUED").length,
-      runningTasks: (state.tasks ?? []).filter((task) => task.status === "RUNNING").length,
+      runningTasks: new Set(executions.map((execution) => execution.taskId)).size,
       blockedTasks: (state.tasks ?? []).filter((task) => ["BLOCKED", "FAILED", "WAITING_APPROVAL"].includes(task.status)).length,
     },
-  });
+  }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {

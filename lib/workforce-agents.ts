@@ -13,6 +13,7 @@ import { infrastructureCheck, integrationsCheck, securityCheck } from "./workfor
 import { enqueueApprovedDesktopCommandForPresentDevice, getLocalAgentPresence } from "./trading-device-link";
 import { recordApproval } from "./approvals";
 import { getLeadStore } from "./jarvis-runtime";
+import { trackWorkforceExecution } from "./workforce-execution";
 
 /**
  * Tool-using workforce agents. Each agent sees only the tools its permission
@@ -210,7 +211,7 @@ export async function runAgentTask(agent: AgentState, task: AgentTask, context: 
     const state = { evidence: [] as string[], followups: [] as AgentRunResult["followups"] };
     const tools = buildTools(agent, task, state);
     try {
-      const result = await generateText({
+      const result = await trackWorkforceExecution(task, () => generateText({
         model: choice.model,
         system,
         prompt: `TASK: ${task.title}\nPRIORITY: ${task.priority}\nCONTEXT:\n${context}`,
@@ -219,7 +220,7 @@ export async function runAgentTask(agent: AgentState, task: AgentTask, context: 
         maxOutputTokens: 1500,
         maxRetries: 1,
         abortSignal: AbortSignal.timeout(90_000),
-      });
+      }));
       const calls = result.steps.flatMap((step) => step.toolCalls.map((call) => call.toolName));
       const evidence = [
         ...failures.map((reason) => `model-fallback:${reason}`),

@@ -41,7 +41,7 @@ Status words: **Done** (verified, with evidence) · **Running** (in daily use) �
 | 3.6 | Company-owned skills | **Partial** (`nightly-lead-run`, `fsbo-enrich`, `jarvis-screen-check`, `/ship`, `/finance-update`) |
 | 3.7 | Model routing and fallback | **Planned** |
 | 3.8 | Scheduling and independent workers | **Partial** (cloud scheduled runs still depend on a Claude session) |
-| 3.9 | Error recovery and monitoring | **Partial** (launcher health checks, ntfy alerts) |
+| 3.9 | Error recovery and monitoring | **Partial, tested in isolation**. The full and miniature floors and `/workforce` share the same model-worker feed. Stale or unsupported `RUNNING` states are unverified. Active task and heartbeat are visible. A requested pause distinguishes the attempt still running. Visiting `/workforce` no longer restarts schedules from cached browser settings. Verified with Node regressions, the viewport matrix, and synthetic desktop and iPhone profiles. Cross-worker leases, retry, recovery and cost tracking remain separate work. |
 | 3.10 | Employee performance and cost tracking | **Not started** |
 
 ## Phase 4 — Real estate revenue operations
@@ -85,7 +85,7 @@ Status words: **Done** (verified, with evidence) · **Running** (in daily use) �
 10.1 Home, 10.2 Trading, 10.4 Finance, 10.5 Life, 10.6 Real Estate: **Partial** (built, partly connected to real data). 10.3 Work: **Partial**. 10.7 desktop/mobile: **Partial** (screen check, overflow 0 on every release). 10.8 unified intelligence: **Planned**.
 
 ## Phase 11 — Advanced workforce environment
-11.1–11.10 **Partial / Planned** (3D Floor and mini workforce exist; must show real status only).
+11.1–11.10 **Partial / Planned**. The [workforce environment audit](engineering/employee-os.md#workforce-environment-baseline-december-45) identifies the current SVG/CSS floor, workstation fallback and missing 3D assets and camera. Visual blockout depends on stable workstation mappings and rendering baselines.
 
 ## Phase 12 — Scale the trading operation
 12.1–12.9 **Not started** (after Phase 7 validation).

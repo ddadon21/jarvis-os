@@ -50,6 +50,8 @@
 .paused { --glow: #5a5a62; --screen-a: 0.22; }
 .paused .figure { opacity: 0.55; }
 .paused .lines { opacity: 0.2; }
+.draining, .unconfirmed { --glow: #886638; --screen-a: 0.3; }
+.draining .lines, .unconfirmed .lines { opacity: 0.2; }
 /* HANDOFF: brief data pulse */
 .pulse .glow { animation: handoff 1.2s ease-out 3; }
 

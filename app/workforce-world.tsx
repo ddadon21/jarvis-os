@@ -8,7 +8,7 @@ import {
   CircleDot,
   Play,
 } from "lucide-react";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useState } from "react";
 import styles from "./workforce-world.module.css";
 import ops from "./workforce-ops.module.css";
 import AgentsFloor from "./agents-floor";
@@ -20,7 +20,8 @@ import {
   type WorkforceEvent,
   type WorkforceTask,
 } from "./agent-profiles";
-import { everyVisible } from "./visible-interval";
+import { floorState, useWorkforceFeed } from "./use-workforce";
+import type { WorkforceExecution } from "../lib/workforce-execution";
 
 type Agent = WorkforceAgent;
 type Task = WorkforceTask;
@@ -184,6 +185,9 @@ type Workforce = {
 };
 type Payload = {
   workforce?: Workforce;
+  pausedAgents?: string[];
+  executions?: WorkforceExecution[];
+  servedAt?: number;
   recentEvents?: RuntimeEvent[];
   counts?: {
     agents: number;
@@ -196,118 +200,18 @@ type Payload = {
 
 const profiles = AGENT_PROFILES;
 
-type OperatorIntent = "ACTIVE" | "PAUSED";
-
-const WORKFORCE_INTENT_KEY = "jarvis-workforce-operator-intent-v1";
-
 export default function WorkforceWorld() {
-  const [payload, setPayload] = useState<Payload | null>(null);
+  const { data: payload, executions, stale, loadFailed, refresh } = useWorkforceFeed<Payload>(8_000);
   const [selectedId, setSelectedId] = useState("SUPERVISOR");
   const [busy, setBusy] = useState(false);
   const [taskText, setTaskText] = useState("");
   const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState("AUTONOMOUS FLOOR ONLINE");
-  const [operatorIntent, setOperatorIntent] = useState<OperatorIntent | null>(null);
-  const operatorIntentRef = useRef<OperatorIntent | null>(null);
-  const repairingDurableRun = useRef(false);
-  const payloadSignatureRef = useRef("");
-
-  function commitOperatorIntent(intent: OperatorIntent) {
-    operatorIntentRef.current = intent;
-    setOperatorIntent(intent);
-    try {
-      window.localStorage.setItem(WORKFORCE_INTENT_KEY, intent);
-    } catch {
-      // Browser storage is a UI latch only; the durable workflow remains server-side.
-    }
-  }
-
-  async function repairDurableRunIfNeeded(incoming: Payload) {
-    if (
-      operatorIntentRef.current !== "ACTIVE" ||
-      incoming.workforce?.autonomy?.enabled ||
-      repairingDurableRun.current
-    ) return incoming;
-
-    repairingDurableRun.current = true;
-    try {
-      const response = await fetch("/api/workforce/always-on?manual=1", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "START", cadenceMinutes: 15 }),
-      });
-      const body = await response.json().catch(() => ({})) as { autonomy?: Workforce["autonomy"] };
-      if (!response.ok || !body.autonomy) return incoming;
-      return incoming.workforce
-        ? {
-            ...incoming,
-            workforce: {
-              ...incoming.workforce,
-              autonomy: body.autonomy,
-            },
-          }
-        : incoming;
-    } finally {
-      repairingDurableRun.current = false;
-    }
-  }
-
-  async function refresh() {
-    try {
-      const response = await fetch("/api/workforce", { cache: "no-store" });
-      if (!response.ok) throw new Error();
-      let incoming = (await response.json()) as Payload;
-
-      if (incoming.workforce?.autonomy?.enabled && operatorIntentRef.current !== "PAUSED") {
-        commitOperatorIntent("ACTIVE");
-      }
-
-      incoming = await repairDurableRunIfNeeded(incoming);
-      const signature = JSON.stringify(incoming);
-      if (signature !== payloadSignatureRef.current) {
-        payloadSignatureRef.current = signature;
-        setPayload(incoming);
-      }
-    } catch {
-      setNotice("WORKFORCE LINK DEGRADED · OPERATOR INTENT PRESERVED");
-    }
-  }
-
-  useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(WORKFORCE_INTENT_KEY);
-      if (stored === "ACTIVE" || stored === "PAUSED") {
-        operatorIntentRef.current = stored;
-        setOperatorIntent(stored);
-      }
-    } catch {
-      // No-op: server state still initializes the floor.
-    }
-
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== WORKFORCE_INTENT_KEY) return;
-      if (event.newValue === "ACTIVE" || event.newValue === "PAUSED") {
-        operatorIntentRef.current = event.newValue;
-        setOperatorIntent(event.newValue);
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-    const timer = everyVisible(refresh, 8_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function toggleAlwaysOn() {
-    if (busy) return;
+    if (busy || stale || loadFailed || !payload) return;
     setBusy(true);
-    const enabled = operatorIntentRef.current === "ACTIVE" || (
-      operatorIntentRef.current === null &&
-      Boolean(payload?.workforce?.autonomy?.enabled)
-    );
+    const enabled = Boolean(payload.workforce?.autonomy?.enabled);
     setNotice(enabled ? "PAUSING WORKFORCE · RETURNING TEAM TO READY BAY" : "STARTING DURABLE 24/7 WORKFORCE");
     try {
       const response = await fetch("/api/workforce/always-on?manual=1", {
@@ -317,11 +221,7 @@ export default function WorkforceWorld() {
       });
       const body = await response.json().catch(() => ({})) as { error?: string; autonomy?: Workforce["autonomy"] };
       if (!response.ok) throw new Error(body.error || "always-on control failed");
-      setPayload((current) => current?.workforce
-        ? { ...current, workforce: { ...current.workforce, autonomy: body.autonomy } }
-        : current);
-      commitOperatorIntent(enabled ? "PAUSED" : "ACTIVE");
-      setNotice(enabled ? "WORKFORCE PAUSED · TEAM RETURNING TO READY BAY" : "DURABLE 24/7 WORKFORCE ACTIVE · OPERATOR LOCKED");
+      setNotice(enabled ? "WORKFORCE SCHEDULE PAUSED" : "WORKFORCE SCHEDULE STARTED");
       await refresh();
     } catch (error) {
       setNotice(error instanceof Error ? error.message.toUpperCase() : "ALWAYS-ON CONTROL FAILED");
@@ -331,13 +231,10 @@ export default function WorkforceWorld() {
   }
 
   async function runCycle() {
-    if (busy) return;
+    if (busy || stale || loadFailed || !payload) return;
     setBusy(true);
-    const serverAlwaysOn = Boolean(payload?.workforce?.autonomy?.enabled);
-    const visuallyActive = operatorIntentRef.current === "ACTIVE" || (
-      operatorIntentRef.current === null && serverAlwaysOn
-    );
-    setNotice(visuallyActive ? "RUNNING IMMEDIATE TEAM CYCLE" : "STARTING TEAM · DURABLE OPERATIONS ENGAGING");
+    const serverAlwaysOn = Boolean(payload.workforce?.autonomy?.enabled);
+    setNotice(serverAlwaysOn ? "RUNNING IMMEDIATE TEAM CYCLE" : "STARTING WORKFORCE SCHEDULE");
     try {
       if (!serverAlwaysOn) {
         const startResponse = await fetch("/api/workforce/always-on?manual=1", {
@@ -347,11 +244,7 @@ export default function WorkforceWorld() {
         });
         const startBody = await startResponse.json().catch(() => ({})) as { error?: string; autonomy?: Workforce["autonomy"] };
         if (!startResponse.ok) throw new Error(startBody.error || "workforce start failed");
-        setPayload((current) => current?.workforce
-          ? { ...current, workforce: { ...current.workforce, autonomy: startBody.autonomy } }
-          : current);
-        commitOperatorIntent("ACTIVE");
-        setNotice("TEAM ACTIVE · OPERATOR LOCKED UNTIL PAUSE");
+        setNotice("WORKFORCE SCHEDULE STARTED");
         await refresh();
         return;
       }
@@ -363,8 +256,6 @@ export default function WorkforceWorld() {
       });
       const body = await response.json().catch(() => ({})) as Payload & { error?: string };
       if (!response.ok) throw new Error(body.error || "cycle failed");
-      setPayload((current) => ({ ...current, workforce: body.workforce }));
-      commitOperatorIntent("ACTIVE");
       setNotice("IMMEDIATE TEAM CYCLE COMPLETE · 24/7 OPERATIONS REMAIN ACTIVE");
       await refresh();
     } catch (error) {
@@ -447,10 +338,10 @@ export default function WorkforceWorld() {
   const checks = tasks.filter((task) => task.source === "workforce.cycle" && ["DONE", "FAILED", "BLOCKED"].includes(task.status)).sort(byNewest).slice(0, 9);
   const openCount = tasks.filter((task) => ["QUEUED", "RUNNING", "BLOCKED", "WAITING_APPROVAL"].includes(task.status)).length;
   const completedCount = tasks.filter((task) => task.status === "DONE").length;
-  const serverFloorActive = Boolean(workforce?.autonomy?.enabled);
-  const floorActive = operatorIntent === "ACTIVE" || (
-    operatorIntent === null && serverFloorActive
-  );
+  const floorActive = Boolean(workforce?.autonomy?.enabled);
+  const scheduleAvailable = Boolean(payload) && !stale && !loadFailed;
+  const paused = new Set(payload?.pausedAgents ?? []);
+  const states = new Map(agents.map((agent) => [agent.id, floorState(agent, tasks, paused.has(agent.id), executions.has(agent.id), stale)] as const));
   const canRun = (task: Task) => (task.status === "QUEUED" || task.status === "FAILED") &&
     (task.governance?.action === "AUTO_PROCEED" || task.governance?.action === "USER_AUTHORIZED");
   const agentName = (id: string) => profiles[id]?.name ?? id;
@@ -467,11 +358,11 @@ export default function WorkforceWorld() {
           </div>
         </div>
         <div className={styles.headerStats}>
-          <Stat label="EMPLOYEES" value={String(agents.length || 9)} />
+          <Stat label="EMPLOYEES" value={payload ? String(agents.length) : "—"} />
           <Stat label="WAITING ON YOU" value={String(waiting.length)} />
           <Stat label="OPEN WORK" value={String(openCount)} />
           <Stat label="COMPLETE" value={String(completedCount)} />
-          <Stat label="HEARTBEAT" value={floorActive ? ((workforce?.autonomy?.cadenceMinutes ?? 15) + "M") : "OFF"} />
+          <Stat label="SCHEDULE" value={scheduleAvailable ? (floorActive ? `${workforce?.autonomy?.cadenceMinutes ?? 15}M` : "OFF") : "—"} />
         </div>
         <Link href="/work" className={styles.coreLink}><BrainCircuit size={13} /> JARVIS CORE <ChevronRight size={12} /></Link>
       </header>
@@ -479,14 +370,14 @@ export default function WorkforceWorld() {
       <section className={styles.commandStrip}>
         <div>
           <span className={styles.liveDot} />
-          <strong>{notice}</strong>
+          <strong>{loadFailed || stale ? "WORKFORCE STATUS UNVERIFIED" : notice ?? (payload ? "WORKFORCE STATUS" : "CONNECTING TO WORKFORCE")}</strong>
           <small>DURABLE WORKFLOW · 15M OPERATING CYCLE · DEEP RESEARCH THROTTLED TO ≤ 4H · EVENT/MANUAL RUNS AVAILABLE</small>
         </div>
         <div className={styles.commandActions}>
-          <button onClick={toggleAlwaysOn} disabled={busy} className={floorActive ? styles.alwaysOn : ""}>
+          <button onClick={toggleAlwaysOn} disabled={busy || !scheduleAvailable} className={floorActive ? styles.alwaysOn : ""}>
             <CircleDot size={11} /> {floorActive ? "PAUSE WORKFORCE" : "START 24/7"}
           </button>
-          <button onClick={runCycle} disabled={busy}><Play size={12} /> {busy ? "WORKING" : (floorActive ? "RUN TEAM NOW" : "RUN + KEEP ACTIVE")}</button>
+          <button onClick={runCycle} disabled={busy || !scheduleAvailable}><Play size={12} /> {busy ? "WORKING" : (floorActive ? "RUN TEAM NOW" : "RUN + KEEP ACTIVE")}</button>
         </div>
       </section>
 
@@ -494,7 +385,9 @@ export default function WorkforceWorld() {
         agents={agents}
         tasks={tasks}
         events={recentEvents}
-        floorActive={floorActive}
+        floorActive={floorActive && scheduleAvailable}
+        states={states}
+        executions={executions}
         selectedId={selectedId}
         onSelect={setSelectedId}
       />
